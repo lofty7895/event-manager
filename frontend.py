@@ -1,17 +1,24 @@
 import flet as ft
 import atexit
 import os
+import uuid
+import time
 import subprocess
 import sys
 import time
 import requests
+import webbrowser
+import asyncio
 from dotenv import load_dotenv
 from datetime import date, datetime
 from datetime_formatter import parse_date,pretty_time,when_label,convert_to_date,convert_to_time
+from login import show_login,restore_session
+from session_store import load_refresh_token,clear_refresh_token
 
 load_dotenv()
 api_url=os.environ.get("API_URL")
 backend_process=None
+
 
 def backend_is_up():
     try:
@@ -114,7 +121,7 @@ def group_events(events):
         "today": sorted([e for e in events if e["event_date"]==today],
                         key=lambda e: e["event_time"]),
         "upcoming": sorted ([e for e in events if e["event_date"]>today],
-                           key=lambda e: (e(["event_date"],e["event_time"]) )),
+                           key=lambda e: (e["event_date"],e["event_time"]) ),
         "expired": sorted( [e for e in events if e["event_date"]<today], 
                           key=lambda e: (e["event_date"], e["event_time"]),reverse=True) 
     }
@@ -122,7 +129,9 @@ def group_events(events):
 
  
 
-def GUI(win: ft.Page):
+def show_dashboard(win: ft.Page,token=None,email=None):
+    win.controls.clear()
+    win.overlay.clear()
     #background
     win.title="Events Manager"
     win.theme_mode=ft.ThemeMode.LIGHT
@@ -132,6 +141,8 @@ def GUI(win: ft.Page):
     root=ft.Container(expand=True,padding=ft.Padding(top=28,left=28,right=28,bottom=28))
     root.gradient=background(COMMON_THEME)
     state={"active": "today"}
+
+
 
     def throw_error(message):
         error=ft.SnackBar(
@@ -344,9 +355,9 @@ def GUI(win: ft.Page):
             
 
             payload={
-                "event_name": name_f.value.strip(),
+                "name": name_f.value.strip(),
                 "description": (description_f.value or "").strip(),
-                "event_date": (convert_to_date(year_f.value,month_f.value,day_f.value) or ""),
+                "event_date": (convert_to_date(day_f.value,month_f.value,year_f.value) or ""),
                 "event_time": (convert_to_time(hour_f.value,minutes_f.value,am_pm_f.value) or ""),
                 "venue": (venue_f.value or "").strip(),
                 "organiser": organiser_f.value.strip(),
@@ -719,20 +730,52 @@ def GUI(win: ft.Page):
     subtitle_text=ft.Text(size=18,weight=ft.FontWeight.W_600,color=COMMON_THEME["accent"])
     event_list=ft.Column(spacing=14,expand=True,scroll=ft.ScrollMode.AUTO)
 
+    async def sign_out(e):
+        refresh_token=load_refresh_token()
+        if refresh_token:
+            try:
+                await asyncio.to_thread(
+                    requests.post,f"{api_url}/auth/logout",
+                    json={"refresh_token":refresh_token},timeout=5)
+            except requests.RequestException as err:
+                print ("Logout request failed:",err)
+        clear_refresh_token()
+        show_login(win,api_url,show_dashboard)
+
+    sign_out_btn=ft.TextButton(
+        content="Sign out",
+        on_click=sign_out,
+        style=ft.ButtonStyle(color="#5141B8",shape=ft.RoundedRectangleBorder(radius=12))
+    )
+    who=ft.Text(email or "",size=14,color="#676781")
+
     root.content = ft.Column(
-        [ft.Row([menu_bar, create_btn],
+        [ft.Row([who,sign_out_btn,menu_bar, create_btn],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER),
          subtitle_text, event_list],
         spacing=20, expand=True,
     )
-
+    refresh_menu()    
+    refresh_content()
     win.add(
         ft.Row(root,expand=True,vertical_alignment=ft.CrossAxisAlignment.STRETCH)
     )
-    refresh_menu()    
-    refresh_content()
+
+async def main(win:ft.Page):
+    win.title="Events Manager"
+    win.theme_mode=ft.ThemeMode.LIGHT
+    win.bgcolor="#F6F3FF"
+    win.add(ft.Container(expand=True,alignment=ft.Alignment(0,0),
+                         content=ft.Text("Signing you in...",size=16,color="#676781")))
+    win.update()
+    session=await asyncio.to_thread(restore_session,api_url)
+    if session:
+        show_dashboard (win,session["access_token"],session["email"])
+    else:
+        show_login(win,api_url,show_dashboard)
+
 
 if __name__ == "__main__":
     start_backend()
-    ft.run(GUI)
+    ft.run(main)

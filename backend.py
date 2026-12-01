@@ -7,9 +7,16 @@ from datetime_formatter import get_date
 import database_schema
 from data_validator import EventIn,EventOut,OrganisersCreate,OrganisersOut,EventUpdate
 from random import randint
+from auth import router as auth_router,get_current_user
 
 
 app=FastAPI()
+app.include_router(auth_router)
+
+
+@app.get("/me")
+def me(user=Depends(get_current_user)):
+    return {"email":user.email}
 
 def generate_unique_id(db,column):
     for i in range(100):

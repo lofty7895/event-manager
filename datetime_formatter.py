@@ -18,12 +18,18 @@ def get_date(raw_date: str):
 
 
 def convert_to_date(day,month,year):
-    date_obj=datetime.strptime(f"{year}-{month}-{day}")
-    return date_obj
+    try:
+        date_obj=datetime.strptime(f"{year}-{month}-{day}","%Y-%m-%d")
+        return date_obj.strftime("%Y-%m-%d")
+    except (ValueError,TypeError):
+        return ""
 
 def convert_to_time(hour,minutes,meridian):
-    time_obj=datetime.strptime(f"{hour}:{minutes} {meridian}","%I:%M %p")
-    return time_obj
+    try:
+        time_obj=datetime.strptime(f"{hour}:{minutes} {meridian}","%I:%M %p")
+        return time_obj.strftime("%H:%M:%S")
+    except (TypeError,ValueError):
+        return ""
 
 def parse_date(value):
     try:
