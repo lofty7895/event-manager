@@ -120,7 +120,7 @@ def group_events(events):
     sorted_events={
         "today": sorted([e for e in events if e["event_date"]==today],
                         key=lambda e: e["event_time"]),
-        "upcoming": sorted ([e for e in events if e["event_date"]>today],
+        "upcoming": sorted ([e for e in events if (e["event_date"]>today or e["event_date"]=="TBA")],
                            key=lambda e: (e["event_date"],e["event_time"]) ),
         "expired": sorted( [e for e in events if e["event_date"]<today], 
                           key=lambda e: (e["event_date"], e["event_time"]),reverse=True) 
@@ -712,6 +712,67 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         refresh_menu()
         refresh_content()
         win.update()
+
+    def show_my_profile(e):
+        throw_error("My Profile")
+
+    def on_manage_Events(e):
+        throw_error("Manage your events: coming next")
+
+    def on_manage_organisers(e):
+        throw_error("Manage organisers: coming next")
+
+    def on_logout(e):
+        throw_error("Logout: coming later")
+
+    async def sign_out(e):
+        refresh_token=load_refresh_token()
+        if refresh_token:
+            try:
+                await asyncio.to_thread(
+                    requests.post,f"{api_url}/auth/logout",
+                    json={"refresh_token":refresh_token},timeout=5)
+            except requests.RequestException as err:
+                print ("Logout request failed:",err)
+        clear_refresh_token()
+        show_login(win,api_url,show_dashboard)
+
+    account_btn=ft.Container(
+        width=46,
+        height=46,
+        border_radius=23,
+        bgcolor="#EAE5FF",
+        border=outline("#BDB1EC"),
+        alignment=ft.Alignment(0,0),
+        content=ft.PopupMenuButton(
+            icon=ft.Icons.PERSON_ROUNDED,
+            icon_color=COMMON_THEME["accent"],
+            tooltip="Account",
+            bgcolor="#FFFFFF",
+            menu_position=ft.PopupMenuPosition.UNDER,
+            items=[
+                ft.PopupMenuItem(
+                    content="My Profile",
+                    on_click=show_my_profile
+                ),
+                ft.PopupMenuItem(
+                    content="Manage your events",
+                    on_click=on_manage_Events
+                ),
+                ft.PopupMenuItem(
+                    content="Manage organisers",
+                    on_click=on_manage_organisers
+                ),
+                ft.PopupMenuItem(),
+                ft.PopupMenuItem(
+                    content="Logout",
+                    on_click=sign_out
+                ),
+
+            ]
+        )
+    )
+
         
     create_btn = ft.Button(
         content="Create new event",
@@ -730,18 +791,6 @@ def show_dashboard(win: ft.Page,token=None,email=None):
     subtitle_text=ft.Text(size=18,weight=ft.FontWeight.W_600,color=COMMON_THEME["accent"])
     event_list=ft.Column(spacing=14,expand=True,scroll=ft.ScrollMode.AUTO)
 
-    async def sign_out(e):
-        refresh_token=load_refresh_token()
-        if refresh_token:
-            try:
-                await asyncio.to_thread(
-                    requests.post,f"{api_url}/auth/logout",
-                    json={"refresh_token":refresh_token},timeout=5)
-            except requests.RequestException as err:
-                print ("Logout request failed:",err)
-        clear_refresh_token()
-        show_login(win,api_url,show_dashboard)
-
     sign_out_btn=ft.TextButton(
         content="Sign out",
         on_click=sign_out,
@@ -749,12 +798,14 @@ def show_dashboard(win: ft.Page,token=None,email=None):
     )
     who=ft.Text(email or "",size=14,color="#676781")
 
+    actions=ft.Row([create_btn,account_btn],spacing=8,vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
     root.content = ft.Column(
-        [ft.Row([who,sign_out_btn,menu_bar, create_btn],
+        [ft.Row([menu_bar,actions],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER),
          subtitle_text, event_list],
-        spacing=20, expand=True,
+        spacing=5, expand=True,
     )
     refresh_menu()    
     refresh_content()

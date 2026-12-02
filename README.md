@@ -144,11 +144,7 @@ Users will sign in with Google. After sign-in, an **Accounts** section appears i
 | **Organiser** | Signed-in email matches an `organisers.email_id` | **Manage my events** is enabled: edit or delete only the events they own |
 | **Admin** | Signed-in email is flagged as admin (see below) | Everything an organiser has, plus **add / remove organisers** and **add / remove events** |
 
-<<<<<<< HEAD
-### Suggested design
-=======
 ### Proposed design
->>>>>>> c97da0ffca50be4e6f63f80e6a344d506ea3ad29
 
 - **Token flow:** Flet completes the Google sign-in and sends the Google ID token to the backend as a `Bearer` token. The backend verifies it (for example with `google-auth`) and reads the verified email from it. Roles should be decided on the server, never trusted from the client.
 - **Admin flag:** add a `role` column (`student` / `organiser` / `admin`) or an `admins` table so admin rights are explicit.
@@ -221,11 +217,8 @@ python client_creator.py
 
 ---
 
-<<<<<<< HEAD
-=======
 How to setup the environment variables will also be added later in the program.Also A Script to create database and tables like my program will be added later
 
->>>>>>> c97da0ffca50be4e6f63f80e6a344d506ea3ad29
 ## Environment Variables
 
 | Variable | Used by | Description |
@@ -235,8 +228,4 @@ How to setup the environment variables will also be added later in the program.A
 | `DATABASE_PASSWORD` | `database_connector.py` | Database password |
 | `HOST` | `database_connector.py` | Database host (Supabase pooler host) |
 | `SUPABASE_URL` | `client_creator.py` | Supabase project URL |
-<<<<<<< HEAD
 | `SUPABASE_SERVICE_KEY` | `client_creator.py` | Supabase service-role key |
-=======
-| `SUPABASE_SERVICE_KEY` | `client_creator.py` | Supabase service-role key |
->>>>>>> c97da0ffca50be4e6f63f80e6a344d506ea3ad29

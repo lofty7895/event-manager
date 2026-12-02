@@ -28,8 +28,6 @@ def restore_session(api_url: str):
         return None  # backend unreachable: keep the saved token for the next launch
     if r.status_code == 200:
         data = r.json()
-        print("New refresh token length:", len(data["refresh_token"]))
-        print("New refresh token exists:", bool(data["refresh_token"]))
         save_refresh_token(data["refresh_token"])  
         return data
     if r.status_code == 401:

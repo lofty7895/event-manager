@@ -14,10 +14,10 @@ class OrganisersOut(BaseModel):
 class EventIn(BaseModel):
     name: str=Field(max_length=100)
     description: Optional[str]
-    event_date: date
+    event_date: Optional[date]
     venue: str=Field(max_length=100)
     contacts: str
-    event_time: time
+    event_time: Optional[time]
     organiser: str
     type: str
 
@@ -26,10 +26,10 @@ class EventOut(BaseModel):
     event_id: int
     name: str=Field(max_length=100)
     description: Optional[str]
-    event_date: date
+    event_date: Optional[date]
     venue: str=Field(max_length=100)
     contacts: str
-    event_time: time
+    event_time: Optional[time]
     organiser_id: int
     organiser: str
     type: str
@@ -37,10 +37,10 @@ class EventOut(BaseModel):
 class EventUpdate(BaseModel):
     name: str=Field(max_length=100)
     description: Optional[str]
-    event_date: date
+    event_date: Optional[date]
     venue: str=Field(max_length=100)
     contacts: str
-    event_time: time
+    event_time: Optional[time]
     organiser: str
     type: str
 

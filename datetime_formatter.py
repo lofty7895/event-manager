@@ -22,14 +22,14 @@ def convert_to_date(day,month,year):
         date_obj=datetime.strptime(f"{year}-{month}-{day}","%Y-%m-%d")
         return date_obj.strftime("%Y-%m-%d")
     except (ValueError,TypeError):
-        return ""
+        return None
 
 def convert_to_time(hour,minutes,meridian):
     try:
         time_obj=datetime.strptime(f"{hour}:{minutes} {meridian}","%I:%M %p")
         return time_obj.strftime("%H:%M:%S")
     except (TypeError,ValueError):
-        return ""
+        return None
 
 def parse_date(value):
     try:
@@ -50,7 +50,7 @@ def pretty_time(t):
 def when_label(d):
     today=date.today()
     n=(d-today).days
-
+    
     if n==0:
         return "today"
     elif n>0:
