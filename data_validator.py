@@ -13,11 +13,11 @@ class OrganisersOut(BaseModel):
 
 class EventIn(BaseModel):
     name: str=Field(max_length=100)
-    description: Optional[str]
-    event_date: Optional[date]
+    description: Optional[str]=None
+    event_date: Optional[date]=None
     venue: str=Field(max_length=100)
     contacts: str
-    event_time: Optional[time]
+    event_time: Optional[time]=None
     organiser: str
     type: str
 
@@ -25,22 +25,22 @@ class EventOut(BaseModel):
     model_config=ConfigDict(from_attributes=True)
     event_id: int
     name: str=Field(max_length=100)
-    description: Optional[str]
-    event_date: Optional[date]
+    description: Optional[str]=None
+    event_date: Optional[date]=None
     venue: str=Field(max_length=100)
     contacts: str
-    event_time: Optional[time]
+    event_time: Optional[time]=None
     organiser_id: int
     organiser: str
     type: str
 
 class EventUpdate(BaseModel):
     name: str=Field(max_length=100)
-    description: Optional[str]
-    event_date: Optional[date]
+    description: Optional[str]=None
+    event_date: Optional[date]=None
     venue: str=Field(max_length=100)
     contacts: str
-    event_time: Optional[time]
+    event_time: Optional[time]=None
     organiser: str
     type: str
 

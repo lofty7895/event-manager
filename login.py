@@ -4,7 +4,6 @@ import webbrowser
 
 import flet as ft
 import requests
-
 from session_store import clear_refresh_token, load_refresh_token, save_refresh_token
 
 ACCENT = "#5B4ACB"
@@ -13,6 +12,14 @@ PAGE_BG = "#F6F3FF"
 MUTED = "#676781"
 ERROR = "#BE185D"
 POLL_SECONDS = 120  # how long one attempt waits for the browser sign-in
+
+def _backend_up(api_url):
+    try:
+        requests.get(f"{api_url}/docs",timeout=1)
+        return True
+    except requests.RequestException:
+        return False
+
 
 
 def restore_session(api_url: str):
@@ -75,8 +82,16 @@ def show_login(win: ft.Page, api_url: str, on_success, message: str = ""):
         win.update()
 
     async def start_login(e):
+        if not await asyncio.to_thread(_backend_up,api_url):
+            status.color="#BE185D"
+            status.value="Server is not running.Please restart the app"
+            win.update()
+            return
         state["attempt"] += 1
         attempt = state["attempt"]
+        login_id = uuid.uuid4().hex
+        login_url = f"{api_url}/auth/login?login_id={login_id}"
+        
         cancel.visible = True
         status.color = MUTED
         status.value = (
@@ -85,8 +100,7 @@ def show_login(win: ft.Page, api_url: str, on_success, message: str = ""):
         )
         win.update()
 
-        login_id = uuid.uuid4().hex
-        login_url = f"{api_url}/auth/login?login_id={login_id}"
+        
         if not webbrowser.open(login_url):
             status.value = f"Could not open the browser. Open this link yourself:\n{login_url}"
             win.update()

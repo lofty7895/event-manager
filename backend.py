@@ -3,7 +3,6 @@ from database_connector import get_db
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from datetime import date,time,datetime
-from datetime_formatter import get_date
 import database_schema
 from data_validator import EventIn,EventOut,OrganisersCreate,OrganisersOut,EventUpdate
 from random import randint

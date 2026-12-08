@@ -5,13 +5,13 @@ import uuid
 import time
 import subprocess
 import sys
-import time
 import requests
 import webbrowser
 import asyncio
 from dotenv import load_dotenv
-from datetime import date, datetime
-from datetime_formatter import parse_date,pretty_time,when_label,convert_to_date,convert_to_time
+from datetime import date
+from datetime import time as dtime
+from datetime_formatter import parse_date,pretty_time,when_label,convert_to_date,convert_to_time,parse_time,pretty_date
 from login import show_login,restore_session
 from session_store import load_refresh_token,clear_refresh_token
 
@@ -91,7 +91,7 @@ def to_card(raw):
         "event_date": parse_date(raw.get("event_date")),
         "venue": raw.get("venue","TBA"),
         "contacts": raw.get("contacts"),
-        "event_time": pretty_time(raw.get("event_time")),
+        "event_time": parse_time(raw.get("event_time")),
         "organiser": raw.get("organiser"),
         "type": raw.get("type")
     }
@@ -117,19 +117,21 @@ def outline(color):
 
 def group_events(events):
     today=date.today()
+    sort_key=lambda e: (e["event_date"] or date.max,e["event_time"] or dtime.max)
     sorted_events={
         "today": sorted([e for e in events if e["event_date"]==today],
-                        key=lambda e: e["event_time"]),
-        "upcoming": sorted ([e for e in events if (e["event_date"]>today or e["event_date"]=="TBA")],
-                           key=lambda e: (e["event_date"],e["event_time"]) ),
-        "expired": sorted( [e for e in events if e["event_date"]<today], 
-                          key=lambda e: (e["event_date"], e["event_time"]),reverse=True) 
+                        key=sort_key),
+        "upcoming": sorted([e for e in events if (e["event_date"] is None or e["event_date"]>today)],
+                           key=sort_key),
+        "expired": sorted( [e for e in events if (e["event_date"] and e["event_date"]<today)], 
+                          key=sort_key,reverse=True) 
     }
     return sorted_events
 
  
 
 def show_dashboard(win: ft.Page,token=None,email=None):
+    global throw_error
     win.controls.clear()
     win.overlay.clear()
     #background
@@ -352,13 +354,30 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                 show_error("Please fill in the fields marked with *")
                 return
 
+            date_parts=[day_f.value,month_f.value,year_f.value]
+            time_parts=[hour_f.value,minutes_f.value,am_pm_f.value]
+            if any(date_parts) and not all(date_parts):
+                show_error("Pick the day, month and year together")
+                return
+            if any(time_parts) and not all (time_parts):
+                show_error("Pick the hour, minute and AM/PM together")
+                return
+            
+            event_date=convert_to_date(*date_parts) if all(date_parts) else None
+            event_time=convert_to_time(*time_parts) if all(time_parts) else None
+            if all(date_parts) and event_date is None:
+                show_error ("That date does not exist")
+                return
+            if all(time_parts) and event_time is None:
+                show_error("That time is not valid")
+                return
             
 
             payload={
                 "name": name_f.value.strip(),
                 "description": (description_f.value or "").strip(),
-                "event_date": (convert_to_date(day_f.value,month_f.value,year_f.value) or ""),
-                "event_time": (convert_to_time(hour_f.value,minutes_f.value,am_pm_f.value) or ""),
+                "event_date": event_date.isoformat(),
+                "event_time": event_time.isoformat(),
                 "venue": (venue_f.value or "").strip(),
                 "organiser": organiser_f.value.strip(),
                 "contacts": contacts_f.value.strip(),
@@ -547,8 +566,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                         [reference_days],spacing=10,wrap=True
                     ),
                     detail_row(ft.Icons.CALENDAR_MONTH_ROUNDED,"Date",
-                        event["event_date"].strftime("%A, %d %B %Y")),
-                    detail_row(ft.Icons.SCHEDULE_ROUNDED,"Time",event["event_time"]),
+                        pretty_date(event["event_date"])),
+                    detail_row(ft.Icons.SCHEDULE_ROUNDED,"Time",pretty_time(event["event_time"])),
                     detail_row(ft.Icons.LOCATION_ON_ROUNDED,"Venue",event["venue"]),
                     detail_row(ft.Icons.NOTES_ROUNDED,"About this event",event["description"]),
                     detail_row(ft.Icons.GROUPS,"Organiser",event["organiser"]),
@@ -582,6 +601,9 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         d=event["event_date"]
         action=THEMES[key]["action"]
 
+        day_text=str(d.day) if d else "--"
+        month_text=d.strftime("%b") if d else "TBA"
+
         date_tile = ft.Container(
             margin=ft.Margin(left=0,right=0,top=24,bottom=0),
             width=64, 
@@ -590,8 +612,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             bgcolor="#EAE5FF",
             alignment=ft.Alignment(0, 0),
             content=ft.Column(
-                [ft.Text(str(d.day), size=26, weight=ft.FontWeight.W_700, color=accent),
-                ft.Text(d.strftime("%b"), size=13, color=accent)],
+                [ft.Text(day_text, size=26, weight=ft.FontWeight.W_700, color=accent),
+                ft.Text(month_text, size=13, color=accent)],
                 spacing=0, tight=True,
                 alignment=ft.MainAxisAlignment.END,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
