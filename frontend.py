@@ -14,6 +14,7 @@ from datetime import time as dtime
 from datetime_formatter import parse_date,pretty_time,when_label,convert_to_date,convert_to_time,parse_time,pretty_date
 from login import show_login,restore_session
 from session_store import load_refresh_token,clear_refresh_token
+from account_views import profile_view, manage_events_view, manage_organisers_view
 
 load_dotenv()
 api_url=os.environ.get("API_URL")
@@ -161,7 +162,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         load_error=None
     except requests.RequestException:
         groups=group_events([])
-        load_error="Could not reach the server"
+        load_error="Could not reach the server Restart the app again"
 
     if load_error:
         throw_error(load_error)
@@ -397,7 +398,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             submit_btn.content="Submit"
 
             if r is None:
-                show_error("Could not reach the server")
+                show_error("Could not reach the server try again by filling out a new form")
                 return
             elif r.status_code==404:
                 show_error("Organiser not found. Check the spelling or register them first.")
@@ -569,7 +570,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                         pretty_date(event["event_date"])),
                     detail_row(ft.Icons.SCHEDULE_ROUNDED,"Time",pretty_time(event["event_time"])),
                     detail_row(ft.Icons.LOCATION_ON_ROUNDED,"Venue",event["venue"]),
-                    detail_row(ft.Icons.NOTES_ROUNDED,"About this event",event["description"]),
+                    detail_row(ft.Icons.NOTES_ROUNDED,"About this event",event["description"] or "No description provided"),
                     detail_row(ft.Icons.GROUPS,"Organiser",event["organiser"]),
                     detail_row(ft.Icons.CALL_ROUNDED,"Contact",event["contacts"])
             ]
@@ -656,7 +657,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             ft.Text(event["name"],size=31,weight=ft.FontWeight.W_700,color="#272543",
                     max_lines=2,overflow=ft.TextOverflow.ELLIPSIS),
             ft.Row(
-                [meta(ft.Icons.SCHEDULE_ROUNDED,event["event_time"]),
+                [meta(ft.Icons.SCHEDULE_ROUNDED, pretty_time(event["event_time"]) ),
                  meta(ft.Icons.LOCATION_ON_ROUNDED,event["venue"]),
                  meta(ft.Icons.GROUPS,event["organiser"])
                 ],
@@ -711,6 +712,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             element["label"].color=fg
             element["label"].weight = ft.FontWeight.W_700 if chosen else ft.FontWeight.W_500
             element["count"].color=fg
+            element["count"].value=str( len( groups[choice] ) )
             element["badge"].bgcolor="#D9D0F7" if chosen else "#EFECF8"
 
     def refresh_content():
@@ -735,14 +737,38 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         refresh_content()
         win.update()
 
+    def auth_headers():
+        return {"Authorization": f"Bearer {token}"}
+
+    try:
+        r=requests.get(f"{api_url}/me",headers=auth_headers(),timeout=5)
+        r.raise_for_status()
+        me=r.json()
+    except requests.RequestException:
+        me={"email": email or "","role": "student","organiser_id": None,"organiser_name": None}
+        throw_error("Could not load your account details")
+
+    nav={"dashboard":None}
+
+    def show_view(view):
+        root.content=view
+        win.update()
+
+    def back_to_dashboard():
+        reload_events()
+        refresh_menu()
+        refresh_content()
+        root.content=nav["dashboard"]
+        win.update()  
+
     def show_my_profile(e):
-        throw_error("My Profile")
+        show_view(profile_view(me,back_to_dashboard))
 
     def on_manage_Events(e):
-        throw_error("Manage your events: coming next")
+        show_view(manage_events_view(win,api_url,me,auth_headers,back_to_dashboard,throw_error))
 
     def on_manage_organisers(e):
-        throw_error("Manage organisers: coming next")
+        show_view(manage_organisers_view(win,api_url,auth_headers,back_to_dashboard,throw_error))
 
     def on_logout(e):
         throw_error("Logout: coming later")
@@ -829,6 +855,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
          subtitle_text, event_list],
         spacing=5, expand=True,
     )
+    nav["dashboard"]=root.content
     refresh_menu()    
     refresh_content()
     win.add(

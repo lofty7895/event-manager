@@ -30,7 +30,7 @@ def parse_date(value):
 def parse_time(value):
     if not value:
         return None
-    for fmt in ("%H:%M:S","%H:%M"):
+    for fmt in ("%H:%M:%S","%H:%M"):
         try:
             return datetime.strptime(str(value),fmt).time()
         except ValueError:
