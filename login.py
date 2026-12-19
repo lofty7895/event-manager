@@ -37,7 +37,7 @@ def restore_session(api_url: str):
         data = r.json()
         save_refresh_token(data["refresh_token"])  
         return data
-    if r.status_code == 401:
+    if r.status_code in (401,403):
         clear_refresh_token()  
 
 

@@ -133,6 +133,33 @@ def group_events(events):
 
 def show_dashboard(win: ft.Page,token=None,email=None):
     global throw_error
+
+    def auth_headers():
+        return {"Authorization": f"Bearer {token}"}
+
+    try:
+        r=requests.get(f"{api_url}/me",headers=auth_headers(),timeout=5)
+        r.raise_for_status()
+        me=r.json()
+    except requests.HTTPError as exc:
+        status=exc.response.status_code
+        if status in (401,403):
+            clear_refresh_token()
+            message=(
+                "Authentication failed"
+                if status == 403
+                else "Your session expired. Please sign in again"
+            )
+        else:
+            message="Could not verify the account, Please try again"
+
+        show_login(win,api_url,show_dashboard,message)
+        return
+    except requests.RequestException:
+        show_login(win,api_url,show_dashboard,"Could not reach the server")
+        return
+
+    
     win.controls.clear()
     win.overlay.clear()
     #background
@@ -234,7 +261,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             border=ft.Border(bottom=ft.BorderSide(1,"#CFC6F2")),
             content=ft.Row([add_icon,button_Text,close_btn],spacing=10,
                             vertical_alignment=ft.CrossAxisAlignment.CENTER
-                        )
+            )
         )
 
         def field(label_x,**kwargs):
@@ -268,7 +295,12 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         minutes_f=dropdown_menu("Minute",130,minutes)
         am_pm_f=dropdown_menu("Time Period",180,am_pm)
         venue_f=field("Venue")
-        organiser_f=field("Organiser *",hint_text="Organiser * (must already be registered)")
+
+        is_organiser=me["role"]=="organiser"
+        organiser_f=field("Organiser *",value=(me.get("organiser_name") or "") 
+            if is_organiser else "",read_only=is_organiser,hint_text="Enter a registered organiser's name"
+        )
+
         contacts_f=field("Contacts *",min_lines=2,multiline=True)
         type_f=dropdown_menu("Type *",300,event_type,value="Others")
         required=[name_f,organiser_f,contacts_f,type_f]
@@ -377,8 +409,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             payload={
                 "name": name_f.value.strip(),
                 "description": (description_f.value or "").strip(),
-                "event_date": event_date.isoformat(),
-                "event_time": event_time.isoformat(),
+                "event_date": event_date.isoformat() if event_date else None,
+                "event_time": event_time.isoformat() if event_time else None,
                 "venue": (venue_f.value or "").strip(),
                 "organiser": organiser_f.value.strip(),
                 "contacts": contacts_f.value.strip(),
@@ -390,7 +422,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             win.update()
 
             try:
-                r=requests.post(f"{api_url}/Post_event",json=payload,timeout=5)
+                r=requests.post(f"{api_url}/Post_event",json=payload,headers=auth_headers(),timeout=5)
             except requests.RequestException:
                 r=None
 
@@ -514,8 +546,10 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             return club
 
         def drag(e):
-            panel.left=max(0, panel.left+e.local_delta.x)
-            panel.top=max(0, panel.top+e.local_delta.y)
+            max_left = max(0, (win.width or viewport_width) - panel_width)
+            max_top = max(0, (win.height or viewport_height) - panel_height)
+            panel.left=max(0, max(panel.left+e.local_delta.x,max_left))
+            panel.top=max(0, max(panel.top+e.local_delta.y,max_top))
             panel.update()
 
         def close(e):
@@ -576,12 +610,18 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             ]
             )
         )
+        margin = 16
+        viewport_width = win.width or 1000
+        viewport_height = win.height or 760
+
+        panel_width = min(820, max(1, viewport_width - 2 * margin))
+        panel_height = min(640, max(1, viewport_height - 2 * margin))
 
         panel=ft.Container(
-            width=1000,
-            height=900,
+            width=panel_width,
+            height=panel_height,
             padding=ft.Padding(bottom=20),
-            left=120+offset,top=80+offset,
+            left=margin,top=margin,
             bgcolor="#FFFFFF",
             border_radius=18,
             border=outline("#E3DFF0"),
@@ -591,7 +631,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                 color=ft.Colors.with_opacity(0.15,"#6559A8"),
                 offset=ft.Offset(0,5)
             ),
-            content=ft.Column([title_bar,body],spacing=0,tight=True),
+            content=ft.Column([title_bar,body],spacing=0),
         )
 
         win.overlay.append(panel)
@@ -737,17 +777,6 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         refresh_content()
         win.update()
 
-    def auth_headers():
-        return {"Authorization": f"Bearer {token}"}
-
-    try:
-        r=requests.get(f"{api_url}/me",headers=auth_headers(),timeout=5)
-        r.raise_for_status()
-        me=r.json()
-    except requests.RequestException:
-        me={"email": email or "","role": "student","organiser_id": None,"organiser_name": None}
-        throw_error("Could not load your account details")
-
     nav={"dashboard":None}
 
     def show_view(view):
@@ -755,35 +784,43 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         win.update()
 
     def back_to_dashboard():
-        reload_events()
-        refresh_menu()
-        refresh_content()
         root.content=nav["dashboard"]
-        win.update()  
+        win.update()
+        win.run_task(refresh_dashboard_events)
+
+    async def refresh_dashboard_events():
+        nonlocal groups
+        try:
+            events=await asyncio.to_thread(fetch_events)
+        except requests.RequestException:
+            if root.content is nav["dashboard"] and root.parent in win.controls:
+                throw_error("Could not refresh events")
+            return
+
+        groups=group_events(events)
+        if root.content is nav["dashboard"] and root.parent in win.controls:
+            refresh_menu()
+            refresh_content()
+            win.update() 
 
     def show_my_profile(e):
         show_view(profile_view(me,back_to_dashboard))
 
-    def on_manage_Events(e):
-        show_view(manage_events_view(win,api_url,me,auth_headers,back_to_dashboard,throw_error))
+    async def on_manage_Events(e):
+        view,load=manage_events_view(win,api_url,me,auth_headers,back_to_dashboard,throw_error)
+        show_view(view)
+        await load()
 
-    def on_manage_organisers(e):
-        show_view(manage_organisers_view(win,api_url,auth_headers,back_to_dashboard,throw_error))
-
-    def on_logout(e):
-        throw_error("Logout: coming later")
+    async def on_manage_organisers(e):
+        view,load=manage_organisers_view(win,api_url,auth_headers,back_to_dashboard,throw_error)
+        show_view(view)
+        await load()
 
     async def sign_out(e):
-        refresh_token=load_refresh_token()
-        if refresh_token:
-            try:
-                await asyncio.to_thread(
-                    requests.post,f"{api_url}/auth/logout",
-                    json={"refresh_token":refresh_token},timeout=5)
-            except requests.RequestException as err:
-                print ("Logout request failed:",err)
-        clear_refresh_token()
+        await asyncio.to_thread(clear_refresh_token)
         show_login(win,api_url,show_dashboard)
+
+    role=me["role"]
 
     account_btn=ft.Container(
         width=46,
@@ -805,18 +842,20 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                 ),
                 ft.PopupMenuItem(
                     content="Manage your events",
-                    on_click=on_manage_Events
+                    on_click=on_manage_Events,
+                    visible=True if role in ("admin","organiser") else False
                 ),
                 ft.PopupMenuItem(
                     content="Manage organisers",
-                    on_click=on_manage_organisers
+                    on_click=on_manage_organisers,
+                    visible=True if role=="admin" else False
+
                 ),
                 ft.PopupMenuItem(),
                 ft.PopupMenuItem(
                     content="Logout",
                     on_click=sign_out
-                ),
-
+                )
             ]
         )
     )
@@ -832,7 +871,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             overlay_color={"hovered": "#4E3DB8", "pressed": "#4132A0"},
             shape=ft.RoundedRectangleBorder(radius=12),
         ),
-        on_click=open_create_form,
+        visible=me["role"] in ("admin","organiser"),
+        on_click=open_create_form
     )
 
     menu_bar=ft.Row([build_menu_item(selected_menu) for selected_menu in MENU_ORDER],expand=True,spacing=16,run_spacing=6,wrap=True)

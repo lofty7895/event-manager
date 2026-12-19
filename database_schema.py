@@ -24,4 +24,13 @@ class events(base):
     type=Column(Text,nullable=False)
     eve_rel=relationship("organisers",back_populates="org_rel")
 
+class admins(base):
+    __tablename__="admins"
+    name=Column(Text,nullable=False)
+    email_id=Column(Text,primary_key=True,nullable=False)
+
+class students(base):
+    __tablename__="students"
+    name=Column(Text,nullable=False)
+    email_id=Column(Text,primary_key=True,nullable=False)
 

@@ -2,6 +2,7 @@ from datetime import date
 
 import flet as ft
 import requests
+import asyncio
 
 from datetime_formatter import (convert_to_date, convert_to_time, parse_date,parse_time, pretty_time)
 
@@ -127,11 +128,11 @@ def _empty(text):
 
 def confirm_delete(page, title, message, on_confirm):
     def cancel(e):
-        _close(page, dlg)
+        _close(page)
 
-    def confirm(e):
-        _close(page, dlg)
-        on_confirm()
+    async def confirm(e):
+        _close(page)
+        await on_confirm()
 
     dlg = ft.AlertDialog(
         modal=True, bgcolor="#FFFFFF",
@@ -154,7 +155,7 @@ def profile_view(me, on_back):
         rows.append(_info_row(ft.Icons.GROUPS_ROUNDED, "Organiser name", me["organiser_name"]))
     return ft.Column(
         [_header("My profile", "Your account details", on_back),
-         _card(ft.Column(rows, spacing=22), width=520)],
+         _card(ft.Column(rows, spacing=22), width_value=520)],
         spacing=20, expand=True,
     )
 
@@ -163,7 +164,7 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
     list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO)
     is_admin = me["role"] == "admin"
 
-    def load():
+    async def load():
         try:
             r = requests.get(f"{api_url}/My_events", headers=headers(), timeout=TIMEOUT)
             if not r.ok:
@@ -201,10 +202,13 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
         ))
 
     def ask_delete(ev):
-        def do_delete():
+        async def do_delete():
             try:
-                r = requests.put(f"{api_url}/Delete_event", headers=headers(),
-                                 params={"Event_id": ev["event_id"]}, timeout=TIMEOUT)
+                r = await asyncio.to_thread(
+                        requests.put,f"{api_url}/Delete_event", headers=headers(),
+                            params={"Event_id": ev["event_id"]}, timeout=TIMEOUT
+                )
+                    
             except requests.RequestException:
                 notify("Could not reach the server")
                 return
@@ -256,6 +260,11 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
             err.visible = True
             page.update()
 
+        def clear_fields(*fields):
+            for field in fields:
+                field.value=None
+            page.update()
+
         def save(e):
             err.visible = False
             if not (contacts_f.value or "").strip():
@@ -288,19 +297,33 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
                 "organiser": ev.get("organiser"),
                 "type": type_f.value,
             }
+            save_button.disabled = True
+            page.update()
             try:
                 r = requests.put(f"{api_url}/Edit_event", headers=headers(),
                                  params={"Event_id": ev["event_id"]}, json=payload, timeout=TIMEOUT)
             except requests.RequestException:
                 fail("Could not reach the server")
                 return
+            finally:
+                save_button.disabled=False
+                page.update()
             if not r.ok:
                 fail(_detail(r))
                 return
-            _close(page, dlg)
+            
+            _close(page)
             load()
             page.update()
             notify("Event updated")
+        clear_date_btn=ft.TextButton(
+            content="Clear date",on_click=lambda e: clear_fields(day_f,month_f,year_f)
+        )
+        clear_time_btn=ft.TextButton(
+                    content="Clear time",on_click=lambda e: clear_fields(hour_f,min_f,ampm_f)
+        )
+
+        save_button=_button("Save changes",save)
 
         dlg = ft.AlertDialog(
             modal=True, bgcolor="#FFFFFF",
@@ -311,66 +334,66 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
                 width=640,
                 content=ft.Column(
                     [name_f, desc_f,
-                     ft.Row([day_f, month_f, year_f], spacing=8),
-                     ft.Row([hour_f, min_f, ampm_f], spacing=8),
+                     ft.Row([day_f, month_f, year_f,clear_date_btn], spacing=8),
+                     ft.Row([hour_f, min_f, ampm_f,clear_time_btn], spacing=8),
                      venue_f, contacts_f, type_f, organiser_f, err],
                     spacing=14, scroll=ft.ScrollMode.AUTO, height=520,
                 ),
             ),
-            actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page, dlg)),
+            actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page)),
                      _button("Save changes", save)],
         )
         _show(page, dlg)
-
-    load()
     subtitle = "All events" if is_admin else f"Events organised by {me['email']}"
     return ft.Column([_header("Manage your events", subtitle, on_back), list_col],
-                     spacing=20, expand=True)
+                     spacing=20, expand=True),load
 
 
 
 def manage_organisers_view(page, api_url, headers, on_back, notify):
-    list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO)
+    list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO,controls=[ft.ProgressRing()])
 
-    def load():
+    async def load():
         try:
-            r = requests.get(f"{api_url}/all_Organisers", headers=headers(), timeout=TIMEOUT)
-            if not r.ok:
-                notify(_detail(r))
-                organisers = []
-            else:
-                organisers = r.json()
-        except requests.RequestException:
-            notify("Could not load organisers")
-            organisers = []
-        list_col.controls = [org_row(o) for o in organisers] or [_empty("No organisers registered yet")]
+            r =await asyncio.to_thread(requests.get,f"{api_url}/all_Organisers", headers=headers(), timeout=TIMEOUT)
+            r.raise_for_status()
+            organisers=r.json()
+        except requests.HTTPError:
+            list_col.controls=[_empty(_detail(r))]
+        except (requests.RequestException,ValueError):
+            list_col.controls=[_empty("Could not load organisers")]
+        else:
+            list_col.controls = [org_row(o) for o in organisers] or [_empty("No organisers registered yet")]
+        page.update()
 
     def org_row(org):
-        return _card(ft.Row(
+        return _card(ft.Column(
             [ft.Column(
                 [ft.Row([_chip(f"ID: {org['id']}")]),
                  ft.Text(org["organiser_name"], size=20, weight=ft.FontWeight.W_700, color=INK),
                  _meta(ft.Icons.MAIL_OUTLINE_ROUNDED, org["email_id"])],
-                spacing=8, expand=True),
+                spacing=8),
              ft.Row([_small_button("Edit", ft.Icons.EDIT_ROUNDED, lambda e, o=org: open_form(o)),
                      _small_button("Delete", ft.Icons.DELETE_OUTLINE_ROUNDED,
                                    lambda e, o=org: ask_delete(o), danger=True)],
                     spacing=8)],
-            vertical_alignment=ft.CrossAxisAlignment.CENTER, wrap=True,
+           spacing=12,
         ))
 
     def ask_delete(org):
-        def do_delete():
+        async def do_delete():
             try:
-                r = requests.put(f"{api_url}/Delete_organiser", headers=headers(),
-                                 params={"Organiser_id": org["id"]}, timeout=TIMEOUT)
+                r = await asyncio.to_thread(
+                        requests.put,f"{api_url}/Delete_organiser", headers=headers(),
+                        params={"Organiser_id": org["id"]}, timeout=TIMEOUT
+                    )
             except requests.RequestException:
                 notify("Could not reach the server")
                 return
             if not r.ok:
                 notify(_detail(r))
                 return
-            load()
+            await load()
             page.update()
             notify("Organiser deleted")
 
@@ -379,7 +402,6 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
                        "This cannot be undone.", do_delete)
 
     def open_form(org=None):
-        """Add (org is None) or edit an organiser."""
         editing = org is not None
         name_f = _field("Organiser name *", value=(org or {}).get("organiser_name", ""),
                         width=420, autofocus=True)
@@ -391,7 +413,7 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
             err.visible = True
             page.update()
 
-        def save(e):
+        async def save(e):
             err.visible = False
             name = (name_f.value or "").strip()
             email = (email_f.value or "").strip().lower()
@@ -399,21 +421,30 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
                 fail("Enter a name and a valid email")
                 return
             payload = {"organiser_name": name, "email_id": email}
+            save_button.disabled = True
+            page.update()
             try:
                 if editing:
-                    r = requests.put(f"{api_url}/Edit_organiser_details", headers=headers(),
-                                     params={"Organiser_id": org["id"]}, json=payload,
-                                     timeout=TIMEOUT)
+                    r = asyncio.to_thread(
+                            requests.put,f"{api_url}/Edit_organiser_details", headers=headers(),
+                                params={"Organiser_id": org["id"]}, json=payload,
+                                timeout=TIMEOUT
+                        )
                 else:
-                    r = requests.post(f"{api_url}/Register_organiser", headers=headers(),
-                                      json=payload, timeout=TIMEOUT)
+                    r = asyncio.to_thread(
+                            requests.post,f"{api_url}/Register_organiser", headers=headers(),
+                                json=payload, timeout=TIMEOUT
+                        )
             except requests.RequestException:
                 fail("Could not reach the server")
                 return
+            finally:
+                save_button.disabled=False
+                page.update()
             if not r.ok:
                 fail(_detail(r))
                 return
-            _close(page, dlg)
+            _close(page)
             load()
             page.update()
             notify("Organiser updated" if editing else "Organiser added")
@@ -422,20 +453,21 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
                          weight=ft.FontWeight.W_700, color=INK)]
         if editing:
             title.append(_chip(f"ID: {org['id']}"))
+
+        save_button=_button("Save changes" if editing else "Add organiser",save)
         dlg = ft.AlertDialog(
             modal=True, bgcolor="#FFFFFF",
             shape=ft.RoundedRectangleBorder(radius=18),
             title=ft.Row(title, spacing=12),
             content=ft.Container(width=440,
                                  content=ft.Column([name_f, email_f, err], spacing=14, tight=True)),
-            actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page, dlg)),
+            actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page)),
                      _button("Save changes" if editing else "Add organiser", save)],
         )
         _show(page, dlg)
 
-    load()
-    add_btn = _button("Add organiser", lambda e: open_form(), icon=ft.Icons.PERSON_ADD_ALT_1_ROUNDED)
+    add_btn = _button("Add organiser", lambda e: open_form(), icon_value=ft.Icons.PERSON_ADD_ALT_1_ROUNDED)
     return ft.Column(
         [_header("Manage organisers", "Registered organisers", on_back, action=add_btn), list_col],
         spacing=20, expand=True,
-    )
+    ),load

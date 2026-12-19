@@ -7,6 +7,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import RedirectResponse, HTMLResponse
 from supabase import create_client, ClientOptions
 from pydantic import BaseModel
+from access import role_of_email
 
 load_dotenv()
 router=APIRouter(prefix="/auth")
@@ -50,8 +51,14 @@ def callback(login_id:str, code:Optional[str]=None,error_description: Optional[s
         r=entry["client"].auth.exchange_code_for_session({"auth_code":code})
     except Exception as exc:
         entry["error"]=str(exc)
-        return HTMLResponse(f"<h3>Login failed: {html.excape(str(exc))}</h3>")
+        return HTMLResponse(f"<h3>Login failed: {html.escape(str(exc))}</h3>")
 
+    if not r.user or role_of_email(r.user.email) is None:
+        entry["error"]="Authentication Failed"
+        return HTMLResponse(
+            f"<h3>{html.escape(entry['error'])}</h3>",
+            status_code=403
+        )
     entry["session"]={
         "access_token": r.session.access_token,
         "refresh_token": r.session.refresh_token,
@@ -102,6 +109,11 @@ def refresh_session(data: RefreshRequest):
             raise HTTPException(
                 status_code=401,
                 detail="Session refresh failed"
+            )
+        if not response.user or role_of_email(response.user.email) is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Authentication failed",
             )
 
         return {
