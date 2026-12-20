@@ -69,6 +69,7 @@ def callback(login_id:str, code:Optional[str]=None,error_description: Optional[s
 
 @router.get("/poll/{login_id}")
 def poll(login_id:str):
+    cleanup()
     entry=pending.get(login_id)
     if not entry:
         raise HTTPException(404,"Unknown login")

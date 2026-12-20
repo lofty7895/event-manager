@@ -161,12 +161,12 @@ def profile_view(me, on_back):
 
 
 def manage_events_view(page, api_url, me, headers, on_back, notify):
-    list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO)
+    list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO,controls=[ft.ProgressRing()])
     is_admin = me["role"] == "admin"
 
     async def load():
         try:
-            r = requests.get(f"{api_url}/My_events", headers=headers(), timeout=TIMEOUT)
+            r = await asyncio.to_thread(requests.get,f"{api_url}/My_events", headers=headers(), timeout=TIMEOUT)
             if not r.ok:
                 notify(_detail(r))
                 events = []
@@ -178,6 +178,7 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
         events.sort(key=lambda ev: (ev.get("event_date") or "", ev.get("event_time") or ""),
                     reverse=True)
         list_col.controls = [event_row(ev) for ev in events] or [_empty("No events to manage yet")]
+        page.update()
 
     def event_row(ev):
         d = parse_date(ev.get("event_date"))
@@ -215,9 +216,10 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
             if not r.ok:
                 notify(_detail(r))
                 return
-            load()
+            
             page.update()
             notify("Event deleted")
+            await load()
 
         confirm_delete(page, "Delete this event?",
                        f'"{ev.get("name")}" (ID {ev["event_id"]}) will be permanently removed. '
@@ -265,7 +267,7 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
                 field.value=None
             page.update()
 
-        def save(e):
+        async def save(e):
             err.visible = False
             if not (contacts_f.value or "").strip():
                 fail("Please fill in the fields marked with *")
@@ -300,7 +302,7 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
             save_button.disabled = True
             page.update()
             try:
-                r = requests.put(f"{api_url}/Edit_event", headers=headers(),
+                r = await asyncio.to_thread(requests.put,f"{api_url}/Edit_event", headers=headers(),
                                  params={"Event_id": ev["event_id"]}, json=payload, timeout=TIMEOUT)
             except requests.RequestException:
                 fail("Could not reach the server")
@@ -313,9 +315,10 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
                 return
             
             _close(page)
-            load()
             page.update()
             notify("Event updated")
+            await load()
+
         clear_date_btn=ft.TextButton(
             content="Clear date",on_click=lambda e: clear_fields(day_f,month_f,year_f)
         )
@@ -341,7 +344,7 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
                 ),
             ),
             actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page)),
-                     _button("Save changes", save)],
+                     save_button],
         )
         _show(page, dlg)
     subtitle = "All events" if is_admin else f"Events organised by {me['email']}"
@@ -425,13 +428,13 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
             page.update()
             try:
                 if editing:
-                    r = asyncio.to_thread(
+                    r = await asyncio.to_thread(
                             requests.put,f"{api_url}/Edit_organiser_details", headers=headers(),
                                 params={"Organiser_id": org["id"]}, json=payload,
                                 timeout=TIMEOUT
                         )
                 else:
-                    r = asyncio.to_thread(
+                    r = await asyncio.to_thread(
                             requests.post,f"{api_url}/Register_organiser", headers=headers(),
                                 json=payload, timeout=TIMEOUT
                         )
@@ -445,9 +448,10 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
                 fail(_detail(r))
                 return
             _close(page)
-            load()
+            
             page.update()
             notify("Organiser updated" if editing else "Organiser added")
+            await load()
 
         title = [ft.Text("Edit organiser" if editing else "Add organiser",
                          weight=ft.FontWeight.W_700, color=INK)]
@@ -462,7 +466,7 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
             content=ft.Container(width=440,
                                  content=ft.Column([name_f, email_f, err], spacing=14, tight=True)),
             actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page)),
-                     _button("Save changes" if editing else "Add organiser", save)],
+                     save_button],
         )
         _show(page, dlg)
 

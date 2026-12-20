@@ -33,6 +33,7 @@ class EventOut(BaseModel):
     organiser_id: int
     organiser: str
     type: str
+    image_paths: list[str]=Field(default_factory=list)
 
 class EventUpdate(BaseModel):
     name: Optional[str]=Field(default=None,min_length=1,max_length=100)
@@ -43,6 +44,5 @@ class EventUpdate(BaseModel):
     event_time: Optional[time]=None
     organiser: Optional[str]=None
     type: Optional[str]=None
-
-
+    remove_image_paths: list[str] = Field(default_factory=list)
 

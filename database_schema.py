@@ -1,5 +1,6 @@
-from sqlalchemy import Column,Integer,String,Text,VARCHAR,Date,Time,BigInteger,ForeignKey
+from sqlalchemy import Column,Integer,String,Text,VARCHAR,Date,Time,BigInteger,ForeignKey,text
 from sqlalchemy.orm import declarative_base,relationship
+from sqlalchemy.dialects.postgresql import JSONB
 
 base=declarative_base()
 
@@ -22,6 +23,9 @@ class events(base):
     organiser_id=Column(BigInteger,ForeignKey(organisers.id),nullable=False)
     organiser=Column(Text,nullable=False)
     type=Column(Text,nullable=False)
+    image_paths=Column(
+        JSONB,nullabe=False,server_default=text("'[]::jsonb")
+    )
     eve_rel=relationship("organisers",back_populates="org_rel")
 
 class admins(base):

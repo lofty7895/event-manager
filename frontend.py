@@ -548,8 +548,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         def drag(e):
             max_left = max(0, (win.width or viewport_width) - panel_width)
             max_top = max(0, (win.height or viewport_height) - panel_height)
-            panel.left=max(0, max(panel.left+e.local_delta.x,max_left))
-            panel.top=max(0, max(panel.top+e.local_delta.y,max_top))
+            panel.left=max(0, min(panel.left+e.local_delta.x,max_left))
+            panel.top=max(0, min(panel.top+e.local_delta.y,max_top))
             panel.update()
 
         def close(e):
