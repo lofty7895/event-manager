@@ -777,17 +777,37 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         menu_content=THEMES[choice]
         icon=ft.Icon(menu_content["icon"],size=20)
         label=ft.Text(menu_content["label"],size=15)
-        count=ft.Text(str(len(groups[choice])),size=24,weight=ft.FontWeight.W_700)
-        badge=ft.Container(content=count,padding=ft.Padding(left=8,right=8,top=2,bottom=2),border_radius=8)
+        count_value = str(len(groups[choice]))
+        count = ft.Text(count_value, size=22, weight=ft.FontWeight.W_700)
+        badge = ft.Container(
+            content=count,
+            padding=ft.Padding(left=8, right=8, top=3, bottom=3),
+            border_radius=8,
+        )
+        # Preserve the original tab dimensions as the number of digits changes.
+        count_sizer = ft.Text(count_value, size=24, weight=ft.FontWeight.W_700, opacity=0)
+        badge_slot = ft.Stack(
+            controls=[
+                ft.Container(
+                    content=count_sizer,
+                    padding=ft.Padding(left=8, right=8, top=2, bottom=2),
+                ),
+                badge,
+            ],
+            alignment=ft.Alignment.CENTER,
+        )
         box=ft.Container(
-            content=ft.Row([icon,label,badge],spacing=8,tight=True),
+            content=ft.Row([icon,label,badge_slot],spacing=8,tight=True),
             padding=ft.Padding(left=20,right=20,top=14,bottom=14),
             border_radius=12,
             ink=True,
             animate=ft.Animation(250, ft.AnimationCurve.EASE_OUT),
             on_click=lambda e,k=choice: select(k)
         )
-        menu_items[choice]= {"box": box, "icon": icon, "label": label, "badge":badge, "count":count}
+        menu_items[choice] = {
+            "box": box, "icon": icon, "label": label, "badge": badge,
+            "count": count, "count_sizer": count_sizer,
+        }
         return box
 
     def refresh_menu():
@@ -800,7 +820,9 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             element["label"].color=fg
             element["label"].weight = ft.FontWeight.W_700 if chosen else ft.FontWeight.W_500
             element["count"].color=fg
-            element["count"].value=str( len( groups[choice] ) )
+            count_value = str(len(groups[choice]))
+            element["count"].value = count_value
+            element["count_sizer"].value = count_value
             element["badge"].bgcolor="#D9D0F7" if chosen else "#EFECF8"
 
     def refresh_content():
@@ -874,9 +896,9 @@ def show_dashboard(win: ft.Page,token=None,email=None):
     role=me["role"]
 
     account_btn=ft.Container(
-        width=46,
-        height=46,
-        border_radius=23,
+        width=48,
+        height=48,
+        border_radius=27,
         bgcolor="#EAE5FF",
         border=outline("#BDB1EC"),
         alignment=ft.Alignment(0,0),
@@ -920,7 +942,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
     create_btn = ft.Button(
         content="Create new event",
         icon=ft.Icons.ADD_ROUNDED,
-        height=46,
+        height=52,
         style=ft.ButtonStyle(
             bgcolor=COMMON_THEME["accent"],
             color=COMMON_THEME["on_accent"],
@@ -935,14 +957,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
     subtitle_text=ft.Text(size=18,weight=ft.FontWeight.W_600,color=COMMON_THEME["accent"])
     event_list=ft.Column(spacing=14,expand=True,scroll=ft.ScrollMode.AUTO)
 
-    sign_out_btn=ft.TextButton(
-        content="Sign out",
-        on_click=sign_out,
-        style=ft.ButtonStyle(color="#5141B8",shape=ft.RoundedRectangleBorder(radius=12))
-    )
-    who=ft.Text(email or "",size=14,color="#676781")
-
-    actions=ft.Row([create_btn,account_btn],spacing=8,vertical_alignment=ft.CrossAxisAlignment.CENTER)
+    actions=ft.Container(ft.Row([create_btn,account_btn],spacing=16,vertical_alignment=ft.CrossAxisAlignment.CENTER)
+                         ,padding=ft.Padding(right=15))
 
     root.content = ft.Column(
         [ft.Row([menu_bar,actions],
