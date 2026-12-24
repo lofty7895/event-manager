@@ -11,7 +11,11 @@ class OrganisersOut(BaseModel):
     organiser_name: str
     email_id: str
 
+class OrganisersRegister(OrganisersCreate):
+    id: int=Field(strict=True,ge=10_000,le=99_999)
+
 class EventIn(BaseModel):
+    event_id: int= Field(strict=True,ge=10_000,le=99_999)
     name: str=Field(max_length=100)
     description: Optional[str]=None
     event_date: Optional[date]=None
