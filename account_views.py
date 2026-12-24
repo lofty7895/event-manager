@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from datetime_formatter import (convert_to_date, convert_to_time, parse_date,parse_time, pretty_time)
 import json
 from random import randint
-from student_import import MAX_FILE_BYTES
+from student_import import MAX_FILE_BYTES, MAX_ROWS
 
 
 ACCENT = "#5B4ACB"
@@ -692,8 +692,41 @@ def import_students_view(page, api_url, headers, on_back):
             _header("Import students", "Add students from a CSV or Excel file", go_back),
             _card(ft.Column(
                 controls=[
-                    ft.Text("Use name and email headers in the first row. Excel imports use the first sheet.",
-                            color=MUTED),
+                    ft.Column(
+                        controls=[
+                            ft.Text("File format", size=16, weight=ft.FontWeight.W_700, color=INK),
+                            ft.Text(
+                                "Use name and email as the first-row headers, with one student per row.",
+                                color=MUTED,
+                            ),
+                            ft.Text(
+                                "Other accepted headers include Student Name or Full Name for the name, "
+                                "and Email ID, Email Address, or Student Email for the email.",
+                                color=MUTED,
+                            ),
+                            ft.Container(
+                                content=ft.Text(
+                                    "name,email\nMaya Patel,maya.patel@example.com",
+                                    font_family="Consolas",
+                                    color=INK,
+                                    selectable=True,
+                                ),
+                                bgcolor="#F6F3FF",
+                                padding=12,
+                                border_radius=10,
+                            ),
+                            ft.Text(
+                                "Choose a UTF-8 CSV or an Excel file (.xlsx or .xls). "
+                                "For Excel, put the student list on the first sheet.",
+                                color=MUTED,
+                            ),
+                            ft.Text(
+                                f"Maximum {MAX_ROWS:,} data rows and {MAX_FILE_BYTES / (1024 * 1024):g} MB per file.",
+                                color=MUTED,
+                            ),
+                        ],
+                        spacing=6,
+                    ),
                     ft.Row([browse, filename], spacing=12, wrap=True),
                     ft.Row([import_button]),
                     status,

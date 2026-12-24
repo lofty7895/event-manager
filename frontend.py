@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from datetime import date
 from datetime import time as dtime
 from datetime_formatter import parse_date,pretty_time,when_label,convert_to_date,convert_to_time,parse_time,pretty_date
-from login import show_login,restore_session
+from login import restore_session, show_login
 from session_store import load_refresh_token,clear_refresh_token
 from account_views import (
     profile_view, manage_events_view, manage_organisers_view, send_event_form, import_students_view,
@@ -958,19 +958,45 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         ft.Row(root,expand=True,vertical_alignment=ft.CrossAxisAlignment.STRETCH)
     )
 
-async def main(win:ft.Page):
-    win.title="Events Manager"
-    win.theme_mode=ft.ThemeMode.LIGHT
-    win.bgcolor="#F6F3FF"
-    win.add(ft.Container(expand=True,alignment=ft.Alignment.CENTER,
-                         content=ft.Column(
-                             controls=[
-                                ft.ProgressRing(),
-                                ft.Text("Signing you in...",size=16,color="#676781")
-                             ],tight=True,spacing=12,horizontal_alignment=ft.CrossAxisAlignment.CENTER
-                             )
-                        )
-            )
+def windows_icon_path():
+    assets_dir = os.environ.get("FLET_ASSETS_DIR") or os.path.join(
+        os.path.dirname(__file__), "assets"
+    )
+    return os.path.abspath(os.path.join(assets_dir, "events-manager-title-bar-tight.ico"))
+
+
+def configure_windows_taskbar():
+    if sys.platform != "win32":
+        return
+    # Flet reads this identity and relaunch metadata when it starts the desktop client.
+    os.environ.setdefault("FLET_APP_USER_MODEL_ID", "EventsManager.Desktop")
+    launch_command = subprocess.list2cmdline([sys.executable, os.path.abspath(__file__)])
+    os.environ.setdefault("FLET_APP_RELAUNCH_COMMAND", launch_command)
+    os.environ.setdefault("FLET_APP_RELAUNCH_DISPLAY_NAME", "Events Manager")
+    os.environ.setdefault("FLET_APP_RELAUNCH_ICON", f"{windows_icon_path()},0")
+
+
+async def main(win: ft.Page):
+    win.title = "Events Manager"
+    if sys.platform == "win32" and not win.web:
+        win.window.icon = windows_icon_path()
+    win.theme_mode = ft.ThemeMode.LIGHT
+    win.bgcolor = "#F6F3FF"
+    win.add(
+        ft.Container(
+            expand=True,
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                controls=[
+                    ft.ProgressRing(),
+                    ft.Text("Signing you in...", size=16, color="#676781"),
+                ],
+                tight=True,
+                spacing=12,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+    )
     win.update()
     session=await asyncio.to_thread(restore_session,api_url)
     if session:
@@ -980,5 +1006,6 @@ async def main(win:ft.Page):
 
 
 if __name__ == "__main__":
+    configure_windows_taskbar()
     start_backend()
-    ft.run(main)
+    ft.run(main, assets_dir="assets")

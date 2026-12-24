@@ -41,6 +41,15 @@ def restore_session(api_url: str):
         clear_refresh_token()  
 
 
+def app_logo():
+    return ft.Image(
+        src="events-manager-a-symbol-ii-transparent.png",
+        width=72,
+        height=72,
+        fit=ft.BoxFit.CONTAIN,
+    )
+
+
 def show_login(win: ft.Page, api_url: str, on_success, message: str = ""):
     """Draw the login screen. on_success(win, access_token, email) runs after login."""
     win.controls.clear()
@@ -148,7 +157,7 @@ def show_login(win: ft.Page, api_url: str, on_success, message: str = ""):
         ),
         content=ft.Column(
             [
-                ft.Icon(ft.Icons.EVENT_AVAILABLE_ROUNDED, size=44, color=ACCENT),
+                app_logo(),
                 ft.Text("Events Manager", size=28, weight=ft.FontWeight.W_700, color="#272543"),
                 ft.Text("Sign in to see what's happening on campus", size=14, color=MUTED),
                 ft.Container(height=8),
