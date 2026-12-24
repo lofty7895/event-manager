@@ -24,7 +24,7 @@ class events(base):
     organiser=Column(Text,nullable=False)
     type=Column(Text,nullable=False)
     image_paths=Column(
-        JSONB,nullabe=False,server_default=text("'[]::jsonb")
+        JSONB,nullable=False,server_default=text("'[]'::jsonb")
     )
     eve_rel=relationship("organisers",back_populates="org_rel")
 

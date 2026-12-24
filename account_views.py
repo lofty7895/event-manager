@@ -1,10 +1,14 @@
 from datetime import date
-
+import os
 import flet as ft
 import requests
 import asyncio
-
+from contextlib import ExitStack
 from datetime_formatter import (convert_to_date, convert_to_time, parse_date,parse_time, pretty_time)
+import json
+from random import randint
+from student_import import MAX_FILE_BYTES
+
 
 ACCENT = "#5B4ACB"
 ON_ACCENT = "#FFFFFF"
@@ -14,6 +18,39 @@ MUTED = "#676781"
 TIMEOUT = 5
 EVENT_TYPES = ["Hackathon", "Buildathon", "Workshop", "Conference", "Seminar","Webinar", "Guest Lectures", "Concert", "Others"]
 
+
+async def create_with_client(payload,id_field,send):
+    for _ in range(3):
+        body={**payload,id_field: randint(10_000,99_999)}
+        response= await asyncio.to_thread(send,body)
+
+        id_collision=(
+            response.status_code==409
+            and response.headers.get("X-Error-Code")=="id_conflict"
+        )
+
+        if not id_collision:
+            return response
+
+
+
+def send_event_form(method, url, payload, images, headers, *, params=None):
+    with ExitStack() as stack:
+        parts = [("event_json", (None, json.dumps(payload)))]
+        for image in images:
+            content=image.bytes
+            if content is None:
+                content=stack.enter_context(open(image.path,"rb"))
+            parts.append(("images",(image.name,content)))
+            
+        return requests.request(
+            method,
+            url,
+            headers=headers,
+            params=params,
+            files=parts,
+            timeout=45
+        )
 
 def _outline(color):
     side = ft.BorderSide(1, color)
@@ -153,6 +190,7 @@ def profile_view(me, on_back):
     ]
     if me.get("organiser_name"):
         rows.append(_info_row(ft.Icons.GROUPS_ROUNDED, "Organiser name", me["organiser_name"]))
+        rows.append(_info_row(ft.Icons.ASSIGNMENT_IND_OUTLINED,"Organiser ID",me["organiser_id"]))
     return ft.Column(
         [_header("My profile", "Your account details", on_back),
          _card(ft.Column(rows, spacing=22), width_value=520)],
@@ -161,7 +199,13 @@ def profile_view(me, on_back):
 
 
 def manage_events_view(page, api_url, me, headers, on_back, notify):
-    list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO,controls=[ft.ProgressRing()])
+    list_col = ft.Column(
+        controls=[ft.ProgressRing()],
+        spacing=14,
+        expand=True,
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+    )
     is_admin = me["role"] == "admin"
 
     async def load():
@@ -178,6 +222,9 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
         events.sort(key=lambda ev: (ev.get("event_date") or "", ev.get("event_time") or ""),
                     reverse=True)
         list_col.controls = [event_row(ev) for ev in events] or [_empty("No events to manage yet")]
+        list_col.alignment=ft.MainAxisAlignment.START
+        list_col.horizontal_alignment=ft.CrossAxisAlignment.START
+        list_col.scroll=ft.ScrollMode.AUTO
         page.update()
 
     def event_row(ev):
@@ -239,28 +286,72 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
         years = sorted({this_year, this_year + 1} | ({d.year} if d else set()))
         types = EVENT_TYPES if ev.get("type") in EVENT_TYPES else EVENT_TYPES + [ev.get("type")]
 
-        name_f = _field("Event Name *", value=ev.get("name") or "", width=600)
-        desc_f = _field("Description", value=ev.get("description") or "", width=600,
-                        multiline=True, min_lines=4, max_lines=8)
-        day_f = _dropdown("Day", 100, range(1, 32), day)
+        name_f = _field("Event Name *", value=ev.get("name") or "", width=900)
+        desc_f = _field("Description", value=ev.get("description") or "", width=900,
+                        multiline=True, min_lines=15)
+        day_f = _dropdown("Day", 104, range(1, 32), day)
         month_f = _dropdown("Month", 120, range(1, 13), month)
-        year_f = _dropdown("Year", 120, years, year)
-        hour_f = _dropdown("Hour", 110, range(1, 13), hour)
-        min_f = _dropdown("Minute", 110, range(0, 60), minute,
+        year_f = _dropdown("Year", 140, years, year)
+        hour_f = _dropdown("Hour", 120, range(1, 13), hour)
+        min_f = _dropdown("Minute", 125, range(0, 60), minute,
                           fmt=lambda m: f"{m:02d}")
-        ampm_f = _dropdown("AM/PM", 110, ["AM", "PM"], meridian)
-        venue_f = _field("Venue", value=ev.get("venue") or "", width=600)
-        contacts_f = _field("Contacts *", value=ev.get("contacts") or "", width=600,
+        ampm_f = _dropdown("Time Period", 160, ["AM", "PM"], meridian)
+        venue_f = _field("Venue", value=ev.get("venue") or "")
+        contacts_f = _field("Contacts *", value=ev.get("contacts") or "",
                             multiline=True, min_lines=2)
         type_f = _dropdown("Type *", 300, types, ev.get("type"))
-        organiser_f = _field("Organiser (cannot be changed here)", value=ev.get("organiser") or "",
-                             width=600, read_only=True)
+        organiser_f = _field("Organiser", value=ev.get("organiser") or "",
+                             read_only=not is_admin)
         err = ft.Text("", size=13, color=DANGER, visible=False)
 
         def fail(message):
             err.value = message
             err.visible = True
             page.update()
+
+        picker=ft.FilePicker()
+        new_images=[]
+        selected_names=ft.Text("No new images selected")
+        storage_url=(os.getenv("SUPABASE_URL") or "").rstrip("/")
+        remove_checks={}
+        image_rows=[]
+
+        for index,path in enumerate(ev.get("image_paths") or [],start=1):
+            checkbox=ft.Checkbox(label=f"Remove image {index}")
+            remove_checks[path]=checkbox
+
+            preview=ft.Image(
+                src=f"{storage_url}/storage/v1/object/public/event-images/{path}",
+                width=100,
+                height=70,
+                fit=ft.BoxFit.CONTAIN
+            )
+            image_rows.append(ft.Row([preview,checkbox]))
+
+        async def pick_more_images(e):
+            files=await picker.pick_files(
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["jpg","jpeg","png"],
+                allow_multiple=True
+            )
+            if not files:
+                return
+            if len(files)>3 or any (not file.path for file in files):
+                fail("Choose up to 3 local JPEG or PNG images")
+                return
+
+            new_images[:]=files
+            selected_names.value=",".join(file.name for file in files)
+            page.update()
+
+        image_section=ft.Column(
+            [
+                *image_rows,
+                ft.TextButton(content="Add images",on_click=pick_more_images),
+                selected_names
+            ],
+            spacing=8
+        )
 
         def clear_fields(*fields):
             for field in fields:
@@ -296,14 +387,17 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
                 "event_time": event_time.isoformat() if event_time else None,
                 "venue": (venue_f.value or "").strip() or None,
                 "contacts": contacts_f.value.strip(),
-                "organiser": ev.get("organiser"),
                 "type": type_f.value,
+                "organiser":organiser_f.value.strip()
             }
+
+            payload["remove_image_paths"]=[path for path,checkbox in remove_checks.items() if checkbox.value]
+            
             save_button.disabled = True
             page.update()
             try:
-                r = await asyncio.to_thread(requests.put,f"{api_url}/Edit_event", headers=headers(),
-                                 params={"Event_id": ev["event_id"]}, json=payload, timeout=TIMEOUT)
+                r = await asyncio.to_thread(send_event_form,"PUT",f"{api_url}/Edit_event",payload,tuple(new_images), headers=headers(),
+                                 params={"Event_id": ev["event_id"]})
             except requests.RequestException:
                 fail("Could not reach the server")
                 return
@@ -319,14 +413,32 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
             notify("Event updated")
             await load()
 
-        clear_date_btn=ft.TextButton(
-            content="Clear date",on_click=lambda e: clear_fields(day_f,month_f,year_f)
-        )
-        clear_time_btn=ft.TextButton(
-                    content="Clear time",on_click=lambda e: clear_fields(hour_f,min_f,ampm_f)
-        )
+        def clear_button(label, *fields):
+            button = _small_button(
+                label,
+                ft.Icons.CLOSE_ROUNDED,
+                lambda e: clear_fields(*fields),
+            )
+            button.width = 144
+            button.height = 46
+            return button
+
+        clear_date_btn = clear_button("Clear date", day_f, month_f, year_f)
+        clear_time_btn = clear_button("Clear time", hour_f, min_f, ampm_f)
 
         save_button=_button("Save changes",save)
+
+        date_f = ft.Row(
+            [ft.Row([day_f, month_f, year_f], spacing=12, tight=True), clear_date_btn],
+            spacing=20,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        time_f = ft.Row(
+            [ft.Row([hour_f, min_f, ampm_f], spacing=12, tight=True), clear_time_btn],
+            spacing=20,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        date_time_f = ft.Column([date_f, time_f], spacing=12)
 
         dlg = ft.AlertDialog(
             modal=True, bgcolor="#FFFFFF",
@@ -334,27 +446,34 @@ def manage_events_view(page, api_url, me, headers, on_back, notify):
             title=ft.Row([ft.Text("Edit event", weight=ft.FontWeight.W_700, color=INK),
                           _chip(f"Event ID: {ev['event_id']}")], spacing=12),
             content=ft.Container(
-                width=640,
+                expand=True,
                 content=ft.Column(
-                    [name_f, desc_f,
-                     ft.Row([day_f, month_f, year_f,clear_date_btn], spacing=8),
-                     ft.Row([hour_f, min_f, ampm_f,clear_time_btn], spacing=8),
-                     venue_f, contacts_f, type_f, organiser_f, err],
-                    spacing=14, scroll=ft.ScrollMode.AUTO, height=520,
+                    [ft.Container(name_f,padding=ft.Padding(top=3)), desc_f,date_time_f,
+                     venue_f, contacts_f, type_f, organiser_f, image_section,err],
+                    spacing=14, scroll=ft.ScrollMode.AUTO, width=972,height=800,
                 ),
             ),
             actions=[ft.TextButton(content="Cancel", on_click=lambda e: _close(page)),
                      save_button],
         )
         _show(page, dlg)
-    subtitle = "All events" if is_admin else f"Events organised by {me['email']}"
-    return ft.Column([_header("Manage your events", subtitle, on_back), list_col],
-                     spacing=20, expand=True),load
+    subtitle = "All events" if is_admin else f"Events organised by {me['organiser_name']}"
+    return ft.Column(
+        [_header("Manage your events", subtitle, on_back), list_col],
+        spacing=20, expand=True,
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+    ), load
 
 
 
 def manage_organisers_view(page, api_url, headers, on_back, notify):
-    list_col = ft.Column(spacing=14, expand=True, scroll=ft.ScrollMode.AUTO,controls=[ft.ProgressRing()])
+    list_col = ft.Column(
+        controls=[ft.ProgressRing()],
+        spacing=14,
+        expand=True,
+        alignment=ft.MainAxisAlignment.CENTER,
+        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+    )
 
     async def load():
         try:
@@ -367,6 +486,9 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
             list_col.controls=[_empty("Could not load organisers")]
         else:
             list_col.controls = [org_row(o) for o in organisers] or [_empty("No organisers registered yet")]
+        list_col.alignment = ft.MainAxisAlignment.START
+        list_col.horizontal_alignment = ft.CrossAxisAlignment.START
+        list_col.scroll = ft.ScrollMode.AUTO
         page.update()
 
     def org_row(org):
@@ -474,4 +596,112 @@ def manage_organisers_view(page, api_url, headers, on_back, notify):
     return ft.Column(
         [_header("Manage organisers", "Registered organisers", on_back, action=add_btn), list_col],
         spacing=20, expand=True,
-    ),load
+        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+    ), load
+
+def import_students_view(page, api_url, headers, on_back):
+    selected = None
+    busy = False
+    filename = ft.Text("No file selected", color=MUTED)
+    status = ft.Text(color=MUTED, selectable=True)
+
+    def sync_buttons():
+        browse.disabled = busy
+        import_button.disabled = busy or selected is None
+
+    def select_file(e):
+        nonlocal selected
+        if busy or not e.files:
+            return
+        selected = e.files[0]
+        filename.value = selected.name
+        status.value = ""
+        sync_buttons()
+        page.update()
+
+    def go_back():
+        if not busy:
+            page.services.remove(picker)
+            on_back()
+
+    def send_file(file, auth_headers):
+        if file.bytes is not None:
+            content = file.bytes
+        elif file.path:
+            with open(file.path, "rb") as source:
+                content = source.read(MAX_FILE_BYTES + 1)
+        else:
+            raise ValueError("Could not read the selected file.")
+        if len(content) > MAX_FILE_BYTES:
+            raise ValueError("The file must be 5 MB or smaller.")
+        return requests.post(
+            f"{api_url}/students/import",
+            headers=auth_headers,
+            files={"file": (file.name, content)},
+            data={"preview": "false"},
+            timeout=45,
+        )
+
+    async def import_file(e):
+        nonlocal busy
+        if busy or selected is None:
+            return
+        busy = True
+        status.color = MUTED
+        status.value = "Importing students..."
+        sync_buttons()
+        page.update()
+        try:
+            response = await asyncio.to_thread(send_file, selected, headers())
+            if not response.ok:
+                status.color = DANGER
+                status.value = _detail(response)
+                return
+            report = response.json()
+            count, skipped = report["new_count"], report["skipped_count"]
+            status.value = f"Added {count:,} | Skipped {skipped:,}"
+        except requests.RequestException:
+            status.color = DANGER
+            status.value = "Could not reach the server. Please try again."
+        except (OSError, ValueError) as exc:
+            status.color = DANGER
+            status.value = str(exc)
+        finally:
+            busy = False
+            sync_buttons()
+            page.update()
+
+    picker = ft.FilePicker(on_result=select_file)
+    page.services.append(picker)
+    browse = ft.Button(
+        content="Choose file",
+        icon=ft.Icons.UPLOAD_FILE_OUTLINED,
+        action=ft.PickFiles(
+            picker,
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["csv", "xlsx", "xls"],
+            with_data=True,
+            allow_multiple=False,
+            cancel_upload_on_window_blur=False,
+        ),
+    )
+    import_button = _button("Import students", import_file)
+    sync_buttons()
+    return ft.Column(
+        controls=[
+            _header("Import students", "Add students from a CSV or Excel file", go_back),
+            _card(ft.Column(
+                controls=[
+                    ft.Text("Use name and email headers in the first row. Excel imports use the first sheet.",
+                            color=MUTED),
+                    ft.Row([browse, filename], spacing=12, wrap=True),
+                    ft.Row([import_button]),
+                    status,
+                ],
+                spacing=14,
+            )),
+        ],
+        expand=True,
+        spacing=20,
+        scroll=ft.ScrollMode.AUTO,
+    )

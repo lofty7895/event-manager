@@ -14,7 +14,9 @@ from datetime import time as dtime
 from datetime_formatter import parse_date,pretty_time,when_label,convert_to_date,convert_to_time,parse_time,pretty_date
 from login import show_login,restore_session
 from session_store import load_refresh_token,clear_refresh_token
-from account_views import profile_view, manage_events_view, manage_organisers_view
+from account_views import (
+    profile_view, manage_events_view, manage_organisers_view, send_event_form, import_students_view,
+)
 
 load_dotenv()
 api_url=os.environ.get("API_URL")
@@ -94,7 +96,8 @@ def to_card(raw):
         "contacts": raw.get("contacts"),
         "event_time": parse_time(raw.get("event_time")),
         "organiser": raw.get("organiser"),
-        "type": raw.get("type")
+        "type": raw.get("type"),
+        "image_paths": raw.get("image_paths") or []
     }
 
 def fetch_events():
@@ -220,37 +223,44 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                 win.update()
 
 
-
-        file_picker=ft.FilePicker()
         selected_image=ft.Text("No image selected")
-        async def pick_image(e):
-            files= await file_picker.pick_files(
-                allow_multiple=True,
-                file_type=ft.FilePickerFileType.IMAGE
+        picked_images=[]
 
-            )
-            if files:
-                names=[i.name for i in files]
-                file_names=""
-                for i in names:
-                    file_names.join(i)
-                    if i==names[len(names)-1]:
-                        break
-                    file_names.join(", ")
-                
-                selected_image.value=f"Selected: {file_names}"
-            selected_image.update()
+        def on_images_picked(e):
+            files=e.files or []
+            print (f"Image picker returned {len(files)} file(s)",flush=True)
 
+            if not files:
+                selected_image.value=(
+                    "Selected: " + ", ".join(file.name for file in picked_images)
+                    if picked_images else "No files returned by the picker"
+                )
+            elif len(files) >3:
+                selected_image.value="Choose up to 3 images"
+                selected_image.color="#FF0000"
+            elif any(not file.path and not file.bytes for file in files):
+                selected_image.value="Could not read one of the selected images"
+                selected_image.color="#FF0000"
+            else:
+                picked_images[:]=files
+                selected_image.value="Selected: " + ", ".join(
+                    file.name for file in files
+                )
+            win.update()
 
-        
+        file_picker=ft.FilePicker(on_result=on_images_picked)
+        if file_picker not in win.services:
+            win.services.append(file_picker)
+
         close_btn=ft.Container(
             content=ft.Icon(ft.Icons.CLOSE_ROUNDED,size=18,color="#BE185D"),
-            width=32,
-            height=32,
+            width=38,
+            height=38,
             bgcolor="#FCE4EC",
             alignment=ft.Alignment(0,0),
             ink=True,
-            on_click=close_form
+            on_click=close_form,
+            border_radius=24
         )
 
         add_icon=ft.Icon(ft.Icons.ADD_CIRCLE_OUTLINE_ROUNDED, size=22, color=accent)
@@ -293,7 +303,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         year_f=dropdown_menu("Year",130,years)
         hour_f=dropdown_menu("Hour",130,hours)
         minutes_f=dropdown_menu("Minute",130,minutes)
-        am_pm_f=dropdown_menu("Time Period",180,am_pm)
+        am_pm_f=dropdown_menu("Time Period",167,am_pm)
         venue_f=field("Venue")
 
         is_organiser=me["role"]=="organiser"
@@ -332,15 +342,22 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                     ),
                     ft.Button(
                         content="Browse images",
-                        on_click=pick_image
+                        action=ft.PickFiles(
+                            file_picker,
+                            file_type=ft.FilePickerFileType.CUSTOM,
+                            allowed_extensions=["jpg","jpeg","png"],
+                            allow_multiple=True,
+                            with_data=True,
+                            cancel_upload_on_window_blur=False
+                        )   
                     ),
                     selected_image
                 ],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=15
+                spacing=15,
+                tight=True
             ),
             width=900,
-            height=200,
             border=ft.Border.all(1,"C8BFF0"),
             border_radius=12,
             alignment=ft.Alignment.CENTER,
@@ -375,7 +392,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             error_msg.visible=True
             win.update()
 
-        def submit(e):
+        async def submit(e):
             error_msg.visible=False
             for f in required:
                 set_field_error(f,False)
@@ -422,8 +439,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             win.update()
 
             try:
-                r=requests.post(f"{api_url}/Post_event",json=payload,headers=auth_headers(),timeout=5)
-            except requests.RequestException:
+                r=await asyncio.to_thread(send_event_form,"POST",f"{api_url}/Post_event",payload,tuple(picked_images),headers=auth_headers())
+            except (OSError,requests.RequestException):
                 r=None
 
             submit_btn.disabled=False
@@ -489,7 +506,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                 expand=True,
                 padding=ft.Padding(left=22,right=22,top=18,bottom=8),
                 content=ft.Column(
-                    [name_f,description_f,date_time_f,venue_f,organiser_f,contacts_f,type_f,upload_area],
+                    [ft.Container(name_f,padding=ft.Padding(top=3)),description_f,date_time_f,venue_f,organiser_f,contacts_f,type_f,upload_area],
                     spacing=14,scroll=ft.ScrollMode.AUTO,expand=True
                 ),
         )
@@ -502,7 +519,7 @@ def show_dashboard(win: ft.Page,token=None,email=None):
     
 
         card=ft.Container(
-            width=1000,
+            width=972,
             height=800,
             bgcolor="#FFFFFF",
             border_radius=18,
@@ -564,13 +581,12 @@ def show_dashboard(win: ft.Page,token=None,email=None):
 
         close_btn=ft.Container(
             content=ft.Icon(ft.Icons.CLOSE_ROUNDED,size=18,color="#BE185D"),
-            width=32,height=32,
-            border_radius=10,
+            width=38,height=38,
+            border_radius=24,
             bgcolor="#FCE4EC",
             alignment=ft.Alignment(0,0),
             ink=True,
             on_click=close,
-            on_hover=hover_close
         )
 
         title_bar=ft.GestureDetector(
@@ -592,7 +608,42 @@ def show_dashboard(win: ft.Page,token=None,email=None):
             )
         )
 
+
+
         reference_days=ft.Text( when_label(event["event_date"]) , size=18,color="#676781")
+
+        margin = 16
+        viewport_width = win.width or 1000
+        viewport_height = win.height or 760
+
+        panel_width = min(820, max(1, viewport_width - 2 * margin))
+        panel_height = min(640, max(1, viewport_height - 2 * margin))
+
+        storage_url=(os.getenv("SUPABASE_URL")).rstrip("/")
+
+        poster_width=max(1,min(700,panel_width-64))
+        poster_height=max(1,min(440,panel_height-120))
+
+        image_controls=[
+            ft.Row(
+                alignment=ft.MainAxisAlignment.CENTER,
+                controls=[
+                    ft.Container(
+                        padding=12,
+                        bgcolor="#F6F3FF",
+                        border_radius=12,
+                        content=ft.Image(
+                            src=f"{storage_url}/storage/v1/object/public/event-images/{path}",
+                            width=poster_width,
+                            height=poster_height,
+                            fit=ft.BoxFit.CONTAIN
+                        ),
+                    ),
+                ],
+            )
+            for path in event["image_paths"]
+        ]
+
         body=ft.Container(padding=18, expand=True,
             content = ft.Column(
             spacing=16,scroll=ft.ScrollMode.AUTO,
@@ -606,16 +657,13 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                     detail_row(ft.Icons.LOCATION_ON_ROUNDED,"Venue",event["venue"]),
                     detail_row(ft.Icons.NOTES_ROUNDED,"About this event",event["description"] or "No description provided"),
                     detail_row(ft.Icons.GROUPS,"Organiser",event["organiser"]),
-                    detail_row(ft.Icons.CALL_ROUNDED,"Contact",event["contacts"])
+                    detail_row(ft.Icons.CALL_ROUNDED,"Contact",event["contacts"]),
+                    *image_controls
             ]
             )
         )
-        margin = 16
-        viewport_width = win.width or 1000
-        viewport_height = win.height or 760
+        
 
-        panel_width = min(820, max(1, viewport_width - 2 * margin))
-        panel_height = min(640, max(1, viewport_height - 2 * margin))
 
         panel=ft.Container(
             width=panel_width,
@@ -816,6 +864,9 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         show_view(view)
         await load()
 
+    def on_import_students(e):
+        show_view(import_students_view(win, api_url, auth_headers, back_to_dashboard))
+    
     async def sign_out(e):
         await asyncio.to_thread(clear_refresh_token)
         show_login(win,api_url,show_dashboard)
@@ -850,6 +901,11 @@ def show_dashboard(win: ft.Page,token=None,email=None):
                     on_click=on_manage_organisers,
                     visible=True if role=="admin" else False
 
+                ),
+                ft.PopupMenuItem(
+                    content="Import students",
+                    on_click=on_import_students,
+                    visible=role == "admin",
                 ),
                 ft.PopupMenuItem(),
                 ft.PopupMenuItem(
@@ -906,8 +962,15 @@ async def main(win:ft.Page):
     win.title="Events Manager"
     win.theme_mode=ft.ThemeMode.LIGHT
     win.bgcolor="#F6F3FF"
-    win.add(ft.Container(expand=True,alignment=ft.Alignment(0,0),
-                         content=ft.Text("Signing you in...",size=16,color="#676781")))
+    win.add(ft.Container(expand=True,alignment=ft.Alignment.CENTER,
+                         content=ft.Column(
+                             controls=[
+                                ft.ProgressRing(),
+                                ft.Text("Signing you in...",size=16,color="#676781")
+                             ],tight=True,spacing=12,horizontal_alignment=ft.CrossAxisAlignment.CENTER
+                             )
+                        )
+            )
     win.update()
     session=await asyncio.to_thread(restore_session,api_url)
     if session:

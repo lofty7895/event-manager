@@ -5,3 +5,7 @@ chatlog.md
 events_manager_chat_log.md
 chat_log.md
 *.json
+*.md
+*.txt
+*.csv
+student_import_index.sql
