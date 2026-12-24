@@ -1,231 +1,92 @@
 # Events Manager
 
-A campus events platform where students can discover what's happening today, what's coming up, and what has already ended, and where organisers can post and manage their own events.
+A campus events app built with Flet, FastAPI, and Supabase. Students can browse events, organisers can post and manage their own events, and admins can manage events and organisers and import students from CSV or Excel.
 
-- **Backend:** FastAPI + SQLAlchemy + PostgreSQL (hosted on Supabase)
-- **Frontend:** Python desktop/web UI built with [Flet]
-- **Auth (planned):** Google OAuth with three roles: Student, Organiser, Admin
+## Get started
 
----
+You need Python 3.14 (the version used for local testing), a fresh hosted Supabase project, and a Google OAuth client.
 
-## Features
+### 1. Install the app
 
-**Available now**
-
-- Three dashboard menus with live counts: **Events Today**, **Upcoming Events**, **Expired Events**
-- "Create new event" form with required-field validation and a dropdown of event types (Hackathon, Buildathon, Workshop, Conference, Seminar, Webinar, Guest Lectures, Concert, Others)
-- Organiser registration, event/organiser editing and deletion through the REST API
-- Unique 5-digit IDs generated for events and organisers
-- Frontend auto-starts the backend (uvicorn) if it isn't already running
-
-**Planned**
-
-- Google OAuth sign-in (scrapped Microsoft Identity Platform)
-- An **Accounts** section with role-based controls (see [below](#planned-google-oauth-and-accounts-section))
-
----
-
-## Project Structure
-
+```bash
+git clone https://github.com/lofty7895/event-manager.git
+cd event-manager
+python -m venv .venv
 ```
-events-manager/
-├── backend.py             # FastAPI app: all REST endpoints
-├── database_connector.py  # SQLAlchemy engine, session, and get_db dependency
-├── database_schema.py     # ORM models: organisers, events
-├── data_validator.py      # Pydantic request/response models
-├── datetime_formatter.py  # Date/time parsing and display helpers
-├── client_creator.py      # Supabase client smoke test
-├── frontend.py            # Flet UI wired to the live API
-├── events_dashboard.py    # Final UI design (target look and feel, sample data)
-├── .env                   # Secrets (git-ignored)
-├── credentials.txt        # Local notes (git-ignored)
-└── .gitignore
+
+Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Then install the dependencies:
+
+```bash
+python -m pip install -r requirements.txt
 ```
+
+### 2. Set up Supabase
+
+1. In the fresh project's **SQL Editor**, paste the contents of [`supabase_setup.sql`](supabase_setup.sql) and run it once. This creates the app tables, constraints, row-level security, and the public `event-images` bucket with its upload policy.
+2. Add your first administrator in **Table Editor → admins**. Enter a display name and the email address of the Google account you will use. The setup script starts with empty app tables.
+3. Enable Google in **Authentication → Sign In / Providers**. Add the Supabase callback URL shown there to your Google OAuth client's authorized redirect URIs, then enter the client ID and secret in Supabase. Follow the [Supabase Google OAuth guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
+4. In Supabase **Authentication → URL Configuration**, set the Site URL to your backend's base URL and allow `http://localhost:8000/auth/callback?login_id=*` for a local backend. For a hosted backend, allow the same callback pattern on its HTTPS URL. The app includes a different `login_id` for each sign-in. See the [Supabase redirect URL guide](https://supabase.com/docs/guides/auth/redirect-urls).
+
+The browser uses Google to sign in. The backend then checks the Google email against `admins`, `organisers`, and `students`, in that order. Use **Accounts → Manage organisers** to add organisers and **Accounts → Import students** to add students. Student import accepts `.csv`, `.xlsx`, and `.xls` files with a `name` and `email` header row. Excel imports use the first sheet.
+
+### 3. Configure the environment
+
+Copy [`.env.example`](.env.example) to `.env` and replace the placeholders.
+
+| Variable | Value |
+| --- | --- |
+| `SUPABASE_URL` | Your Supabase project URL. |
+| `SUPABASE_SERVICE_KEY` | Your server-side Supabase service-role key. |
+| `USER` | Database username from **Connect → Transaction pooler**, usually `postgres.<project-ref>`. |
+| `HOST` | Host from the same pooler connection string. The backend uses port `6543` and database `postgres`. |
+| `DATABASE_PASSWORD` | Your Supabase database password. |
+| `API_URL` | URL the Flet app uses to call FastAPI. |
+
+For local setup, you can omit `BACKEND_URL` from `.env`. The backend defaults to `http://localhost:8000` for OAuth callback URLs.
+
+Keep `.env` private. When running the desktop frontend separately from the backend, the frontend only needs `API_URL` and `SUPABASE_URL`. On systems where the shell already sets `USER`, clear it for the backend process or set it to the pooler username. An inherited environment value takes precedence over `.env`.
+
+### 4. Run locally
+
+Start the backend, then launch the desktop app from another terminal:
+
+```bash
+python -m uvicorn backend:app --port 8000
+```
+
+```bash
+python frontend.py
+```
+
+If your shell overrides `USER`, run `env -u USER python -m uvicorn backend:app --port 8000` in Bash to let the backend load the value from `.env`. API documentation is available at [localhost:8000/docs](http://localhost:8000/docs).
+
+## Deploy the backend
+
+Install the same requirements on your host and set the backend environment variables there. Start FastAPI with **one worker**, because the Google sign-in flow stores pending sign-ins in the backend process:
+
+```bash
+python -m uvicorn backend:app --host 0.0.0.0 --port 8000 --workers 1
+```
+
+Use the port assigned by your hosting provider if it differs. Set `BACKEND_URL` in the hosted backend's environment to the service's public HTTPS URL, allow its callback URL in Supabase, and point the desktop app's `API_URL` to the same HTTPS service.
+
+## Database and access
+
+- Events and organisers have primary keys. The backend retries an ID collision before saving. An organiser with existing events cannot be deleted.
+- Student emails are unique regardless of case. Reimporting a CSV or Excel file skips duplicate emails.
+- The `event-images` bucket allows JPEG and PNG files up to 5 MB. Images are publicly viewable. Only signed-in admins and organisers can upload, and their uploads must be in a folder named after their Supabase user ID.
+- The event-list API is public. Posting, editing, importing students, and managing organisers use backend role checks. Review this visibility before hosting the app with real event data.
+
+## Project layout
 
 | File | Purpose |
-|------|---------|
-| `backend.py` | Defines the FastAPI `app` and every endpoint. Includes `generate_unique_id()` which picks a random 5-digit ID (10000–99999) not already in the table, retrying up to 100 times. |
-| `database_connector.py` | Builds a `postgresql+psycopg` URL from env vars, connects on port `6543` (Supabase transaction pooler) with `NullPool` and `prepare_threshold=None`, and exposes `get_db()` as a FastAPI dependency. |
-| `database_schema.py` | `organisers` and `events` tables with a one-to-many relationship. |
-| `data_validator.py` | `OrganisersCreate`, `OrganisersOut`, `EventIn`, `EventOut`, `EventUpdate`. Name and venue are capped at 100 characters. |
-| `datetime_formatter.py` | `parse_date`, `pretty_time` (e.g. `02:30 PM`), `when_label`, `convert_to_date`, `convert_to_time`, `get_date`. |
-| `client_creator.py` | Creates a Supabase client from `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` and prints whether it worked. |
-| `frontend.py` | The working Flet app: fetches `/all_Events`, groups events client-side, and posts new events. |
-| `events_dashboard.py` | The finished visual design for the dashboard (lilac and periwinkle theme, richer cards with description, action and Share buttons). Currently uses sample data via `fetch_events()`, which is meant to be replaced by calls to the FastAPI backend. |
+| --- | --- |
+| `frontend.py`, `account_views.py` | Desktop dashboard and admin screens |
+| `backend.py`, `auth.py`, `access.py` | API, Google sign-in flow, and role checks |
+| `database_schema.py`, `database_connector.py` | Database mapping and connection |
+| `student_import.py` | CSV and Excel parsing and validation |
+| `supabase_setup.sql` | Database and Storage setup for a fresh Supabase project |
 
----
+## License
 
-## Architecture
-
-```
-┌──────────────────────┐    HTTP/JSON     ┌──────────────────┐    SQLAlchemy    ┌──────────────────────┐
-│  Flet frontend       │ ───────────────▶ │  FastAPI backend │ ───────────────▶ │ PostgreSQL (Supabase)│
-│  frontend.py         │ ◀─────────────── │  backend.py      │ ◀─────────────── │ organisers, events   │
-│  events_dashboard.py │                  └──────────────────┘                  └──────────────────────┘
-└──────────────────────┘
-        │
-        └── (planned) Google OAuth ─▶ identifies the user and their role
-```
-
-On launch, `frontend.py` pings `{API_URL}/docs`. If the API is unreachable it spawns `uvicorn backend:app --port 8000` as a subprocess and waits up to 30 seconds for it to come up. The subprocess is terminated on exit.
-
----
-
-## Database Schema
-
-### `organisers`
-
-| Column | Type | Notes |
-|--------|------|-------|
-| `id` | BigInteger | Primary key, generated in code (no autoincrement) |
-| `organiser_name` | Text | Required |
-| `email_id` | Text | Required, unique |
-
-### `events`
-
-| Column | Type | Notes |
-|--------|------|-------|
-| `event_id` | BigInteger | Primary key, generated in code |
-| `name` | VARCHAR(100) | Required |
-| `description` | Text | Optional |
-| `event_date` | Date | |
-| `venue` | VARCHAR(100) | |
-| `contacts` | Text | Required |
-| `event_time` | Time | |
-| `organiser_id` | BigInteger | Foreign key to `organisers.id`, required |
-| `organiser` | Text | Organiser name (denormalised copy), required |
-| `type` | Text | Required, e.g. Workshop or Hackathon |
-
----
-
-## API Reference
-
-Interactive docs are available at `http://localhost:8000/docs` once the backend is running.
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/all_Events` | List every event |
-| GET | `/Events_today` | Events dated today, sorted by time |
-| GET | `/Expired_events` | Events dated before today |
-| POST | `/Post_event` | Create an event. The `organiser` name must match a registered organiser (case-insensitive), otherwise `404`. |
-| POST | `/Register_organiser` | Register a new organiser (`organiser_name`, `email_id`) |
-| PUT | `/Edit_event?Event_id=` | Update an event |
-| PUT | `/Edit_organiser_details?Organiser_id=` | Update an organiser |
-| PUT | `/Delete_event?Event_id=` | Delete an event |
-| PUT | `/Delete_organiser?Organiser_id=` | Delete an organiser |
-
----
-
-## Frontend
-
-`events_dashboard.py` is the **final interface design**; `frontend.py` is the version currently connected to the backenda and I am going to build `frontend.py` exactly like the interface of `events_dashboard.py` with addition to accounts section.
-
-**Menus**
-
-| Menu | Shows | Card action |
-|------|-------|-------------|
-| Events Today | Events dated today | View details |
-| Upcoming Events | Events after today, soonest first | View details / Register |
-| Expired Events | Past events, most recent first | View details / View recap |
-
-Menu buttons show a live count badge and highlight the active selection.
-
----
-
-## Planned: Google OAuth and Accounts Section
-
-Users will sign in with Google. After sign-in, an **Accounts** section appears in the UI whose contents depend on the user's role.
-
-### Roles
-
-| Role | How it's determined (proposed) | Accounts section |
-|------|-------------------------------|------------------|
-| **Student** | Signed-in Google user whose email is not registered as an organiser or admin | **Manage my events** button is visible but disabled/not clickable |
-| **Organiser** | Signed-in email matches an `organisers.email_id` | **Manage my events** is enabled: edit or delete only the events they own |
-| **Admin** | Signed-in email is flagged as admin (see below) | Everything an organiser has, plus **add / remove organisers** and **add / remove events** |
-
-### Proposed design
-
-- **Token flow:** Flet completes the Google sign-in and sends the Google ID token to the backend as a `Bearer` token. The backend verifies it (for example with `google-auth`) and reads the verified email from it. Roles should be decided on the server, never trusted from the client.
-- **Admin flag:** add a `role` column (`student` / `organiser` / `admin`) or an `admins` table so admin rights are explicit.
-- **Ownership check:** on `Edit_event` and `Delete_event`, allow the action only if `events.organiser_id` matches the caller's organiser record, or the caller is an admin.
-- **Admin-only endpoints:** `Register_organiser` and `Delete_organiser`, plus event deletion for any event.
-- **UI:** hide or disable controls based on the role returned after login. This is for usability only; the backend enforces the real rules.
-- **Manage my events:** a new view listing only the signed-in organiser's events (filter by `organiser_id`), with Edit and Delete buttons on each card.
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.10+
-- A Supabase project (Postgres database) with the `organisers` and `events` tables
-- A Google Cloud OAuth client (only needed once auth is added)
-
-### Install
-
-```bash
-git clone <your-repo-url>
-cd events-manager
-
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-
-pip install fastapi "uvicorn[standard]" sqlalchemy "psycopg[binary]" \
-            pydantic python-dotenv requests supabase flet
-```
-
-### Configure
-
-Create a `.env` file in the project root (see [Environment Variables](#environment-variables)).
-
-### Run
-
-Run everything (the frontend starts the backend for you):
-
-```bash
-python frontend.py
-```
-
-Or run the pieces separately:
-
-```bash
-# Terminal 1: API
-uvicorn backend:app --port 8000 --reload
-
-# Terminal 2: UI (desktop window)
-python frontend.py
-
-# UI in the browser instead
-flet run --web frontend.py
-```
-
-Preview the finished design with sample data (no backend needed):
-
-```bash
-python events_dashboard.py
-```
-
-Verify the Supabase connection:
-
-```bash
-python client_creator.py
-```
-
-> On Flet versions older than 1.0, replace `ft.run(...)` with `ft.app(target=...)`.
-
----
-
-How to setup the environment variables will also be added later in the program.Also A Script to create database and tables like my program will be added later
-
-## Environment Variables
-
-| Variable | Used by | Description |
-|----------|---------|-------------|
-| `API_URL` | `frontend.py` | Base URL of the backend, e.g. `http://127.0.0.1:8000` |
-| `USER` | `database_connector.py` | Database username |
-| `DATABASE_PASSWORD` | `database_connector.py` | Database password |
-| `HOST` | `database_connector.py` | Database host (Supabase pooler host) |
-| `SUPABASE_URL` | `client_creator.py` | Supabase project URL |
-| `SUPABASE_SERVICE_KEY` | `client_creator.py` | Supabase service-role key |
+Released under the [MIT License](LICENSE).

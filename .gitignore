@@ -9,3 +9,8 @@ chat_log.md
 *.txt
 *.csv
 student_import_index.sql
+
+!requirements.txt
+
+.venv/
+__pycache__/
