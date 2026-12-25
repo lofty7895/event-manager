@@ -711,8 +711,8 @@ def show_dashboard(win: ft.Page,token=None,email=None):
 
     
         chip = ft.Container(
-            content=ft.Text(event["type"], size=12, weight=ft.FontWeight.W_600, color=accent),
-            padding=ft.Padding(left=10, right=10, top=3, bottom=3),
+            content=ft.Text(event["type"], size=16, weight=ft.FontWeight.W_600, color=accent),
+            padding=ft.Padding(left=12, right=12, top=4, bottom=4),
             border_radius=10,
             bgcolor="#EFECFA",
         )
@@ -740,8 +740,13 @@ def show_dashboard(win: ft.Page,token=None,email=None):
         )
 
         controls=[
-            ft.Row([chip,ft.Text(when_label(d),size=13,color="#676781")],
-                   spacing=10,wrap=True,run_spacing=4),
+            ft.Row(
+                [chip, ft.Text(when_label(d), size=16, weight=ft.FontWeight.W_500, color="#676781")],
+                spacing=10,
+                wrap=True,
+                run_spacing=4,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
             ft.Text(event["name"],size=31,weight=ft.FontWeight.W_700,color="#272543",
                     max_lines=2,overflow=ft.TextOverflow.ELLIPSIS),
             ft.Row(
