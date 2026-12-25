@@ -76,7 +76,7 @@ THEMES={
             "empty": "No upcoming events have been posted"
     },
     "expired": {
-        "label": "Expired Events",
+        "label": "Past Events",
         "icon": ft.Icons.EVENT_AVAILABLE_ROUNDED,
         "subtitle": "Events that have already ended",
         "action": "View Details",
