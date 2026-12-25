@@ -994,8 +994,10 @@ def configure_windows_taskbar():
 
 async def main(win: ft.Page):
     win.title = "Events Manager"
-    if sys.platform == "win32" and not win.web:
-        win.window.icon = windows_icon_path()
+    if not win.web:
+        win.window.maximized = True
+        if sys.platform == "win32":
+            win.window.icon = windows_icon_path()
     win.theme_mode = ft.ThemeMode.LIGHT
     win.bgcolor = "#F6F3FF"
     win.add(

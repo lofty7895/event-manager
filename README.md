@@ -24,12 +24,27 @@ python -m pip install -r requirements.txt
 
 1. In the fresh project's **SQL Editor**, paste the contents of [`supabase_setup.sql`](supabase_setup.sql) and run it once. This creates the app tables, constraints, row-level security, and the public `event-images` bucket with its upload policy.
 2. Add your first administrator in **Table Editor → admins**. Enter a display name and the email address of the Google account you will use. The setup script starts with empty app tables.
-3. Enable Google in **Authentication → Sign In / Providers**. Add the Supabase callback URL shown there to your Google OAuth client's authorized redirect URIs, then enter the client ID and secret in Supabase. Follow the [Supabase Google OAuth guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
-4. In Supabase **Authentication → URL Configuration**, set the Site URL to your backend's base URL and allow `http://localhost:8000/auth/callback?login_id=*` for a local backend. For a hosted backend, allow the same callback pattern on its HTTPS URL. The app includes a different `login_id` for each sign-in. See the [Supabase redirect URL guide](https://supabase.com/docs/guides/auth/redirect-urls).
 
-The browser uses Google to sign in. The backend then checks the Google email against `admins`, `organisers`, and `students`, in that order. Use **Accounts → Manage organisers** to add organisers and **Accounts → Import students** to add students. Student import accepts `.csv`, `.xlsx`, and `.xls` files with a `name` and `email` header row. Excel imports use the first sheet.
+### 3. Set up Google OAuth
 
-### 3. Configure the environment
+Events Manager opens Google sign-in in the browser. Google returns the browser to Supabase Auth, which then redirects it to the FastAPI callback. Each dashboard needs its own redirect URL.
+
+1. In your hosted Supabase project, open **Authentication → Sign In / Providers → Google** and copy the callback URL displayed there. For a standard hosted project it looks like `https://<project-ref>.supabase.co/auth/v1/callback`.
+2. In the Google Cloud Console, open **Google Auth Platform** for your project. Complete **Branding** and choose the audience under **Audience**. For an external app in Testing, add the Google account you plan to use under **Test users**. [Google consent screen setup](https://developers.google.com/workspace/guides/configure-oauth-consent)
+3. Open **Google Auth Platform → Clients → Create client** and choose **Web application**. Under **Authorized redirect URIs**, paste the Supabase callback URL from step 1 exactly as shown. [Google OAuth client setup](https://developers.google.com/workspace/guides/create-credentials)
+4. Copy the Google **Client ID** and **Client secret** into the Google provider settings in Supabase, enable the provider, and save. Supabase stores these credentials for the app. [Supabase Google provider setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+5. In Supabase **Authentication → URL Configuration**, set **Site URL** to the FastAPI base URL and add the matching entry to **Redirect URLs**. The wildcard in the callback entry accommodates the unique `login_id` generated for each sign-in. [Supabase redirect URL settings](https://supabase.com/docs/guides/auth/redirect-urls)
+
+| FastAPI environment | Site URL / `BACKEND_URL` | Supabase Redirect URLs entry |
+| --- | --- | --- |
+| Local | `http://localhost:8000` | `http://localhost:8000/auth/callback?login_id=*` |
+| Hosted | `https://events-api.example.com` | `https://events-api.example.com/auth/callback?login_id=*` |
+
+Replace the hosted example with your backend's public HTTPS URL. Use the same scheme, host, and port in `BACKEND_URL` and the Supabase redirect entry.
+
+The backend checks the Google account's email against `admins`, `organisers`, and `students`, in that order. Add organisers through **Accounts → Manage organisers** and students through **Accounts → Import students**. Student import accepts UTF-8 CSV and Excel files (`.xlsx` and `.xls`) with one `name` column and one `email` column in the first row. For Excel, use the first sheet.
+
+### 4. Configure the environment
 
 Copy [`.env.example`](.env.example) to `.env` and replace the placeholders.
 
@@ -46,7 +61,7 @@ For local setup, you can omit `BACKEND_URL` from `.env`. The backend defaults to
 
 Keep `.env` private. When running the desktop frontend separately from the backend, the frontend only needs `API_URL` and `SUPABASE_URL`. On systems where the shell already sets `USER`, clear it for the backend process or set it to the pooler username. An inherited environment value takes precedence over `.env`.
 
-### 4. Run locally
+### 5. Run locally
 
 Start the backend, then launch the desktop app from another terminal:
 
@@ -59,6 +74,14 @@ python frontend.py
 ```
 
 If your shell overrides `USER`, run `env -u USER python -m uvicorn backend:app --port 8000` in Bash to let the backend load the value from `.env`. API documentation is available at [localhost:8000/docs](http://localhost:8000/docs).
+
+### Check Google sign-in
+
+Click **Sign in with Google** and use the address you added to the `admins` table. After Google completes sign-in, the browser should show a confirmation and the desktop app should open the dashboard.
+
+- **Google shows `redirect_uri_mismatch`**. Compare the Google client's authorized redirect URI with the callback copied from the Supabase Google provider page.
+- **The browser lands on the backend root or the callback is unreachable**. Check the Supabase **Redirect URLs** entry and make sure `BACKEND_URL` points to the running FastAPI service.
+- **Google sign-in succeeds but Events Manager denies access**. Check that the selected Google email is present in an app role table.
 
 ## Deploy the backend
 
