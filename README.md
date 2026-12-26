@@ -2,6 +2,10 @@
 
 A campus events app built with Flet, FastAPI, and Supabase. Students can browse events, organisers can post and manage their own events, and admins can manage events and organisers and import students from CSV or Excel.
 
+## See Events Manager in action
+
+Want a tour before you install the app? **[Watch my Events Manager demo on YouTube](https://youtu.be/Xe6U73GvdBY)** to see how it works on campus.
+
 ## Get started
 
 You need Python 3.14 (the version used for local testing), a fresh hosted Supabase project, and a Google OAuth client.
